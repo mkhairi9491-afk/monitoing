@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Import Inquiry — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="import-card">
+        <h3>📥 Import Data Inquiry</h3>
+
+        <div class="info-box mb-4">
+          <span class="info-icon">ℹ️</span>
+          <div>
+            <strong>Format kolom yang dibutuhkan:</strong> REGION CODE, REGION NAME, ENTITY CODE, ENTITY NAME,
+            <strong>BRANCH CODE</strong>, BRANCH NAME, <strong>SALES CODE</strong>, <strong>SALES NAME</strong>,
+            CUST CODE, CUST NAME, ORD NO, REF NO, ORD DATE, PRD CODE, <strong>PRD NAME</strong>,
+            QTY, PRICE, <strong>GROSS</strong>, UNIT 1–5
+            <br><br>
+            <span style="color:#166534;font-weight:600">✅ File akan diunggah ke server dan langsung diperbarui ke database utama (db_mon.xlsx).</span>
+          </div>
+        </div>
+
+        <div class="drop-zone" id="inq-drop-zone" onclick="document.getElementById('inq-file-input').click()">
+          <input type="file" id="inq-file-input" accept=".xlsx,.xls" onchange="onFileSelected(event)">
+          <div class="drop-icon" id="inq-icon">📊</div>
+          <h4 id="inq-title">Pilih File Inquiry</h4>
+          <p id="inq-desc">Klik atau drag & drop file inquiry.xlsx di sini</p>
+        </div>
+
+        <div class="import-progress" id="inq-progress">
+          <div class="progress-bar-wrapper"><div class="progress-bar" id="inq-pbar"></div></div>
+          <div class="progress-text" id="inq-ptext">Memproses...</div>
+        </div>
+
+        <div class="import-result" id="inq-result"></div>
+
+        <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-add" id="inq-import-btn" onclick="startImport()" disabled>📥 Upload ke Server</button>
+          <button class="btn btn-danger" id="inq-delete-btn" onclick="clearData()" style="display:none;">🗑️ Hapus Data Tersimpan</button>
+        </div>
+        
+        <!-- Preview Section -->
+        <div id="preview-section" style="display:none; margin-top:30px;">
+            <div class="table-card">
+              <div class="table-header"><div class="table-title">📋 Data Tersimpan</div></div>
+              <div id="preview-table"></div>
+            </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  let _selectedFile = null;
+  let _previewData = [];
+  let _previewCols = [];
+  let _currentPage = 1;
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    renderLayout('import-inquiry', 'Import Data Inquiry');
+    setupDragDrop();
+    loadPreview();
+  });
+
+  async function loadPreview() {
+    try {
+      const res = await fetch(`${CONFIG.API_URL}/raw/inquiry`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.length > 0) {
+          _previewData = data;
+          _previewCols = Object.keys(data[0]).slice(0, 10).map(k => ({ key: k, label: k }));
+          document.getElementById('preview-section').style.display = 'block';
+          document.getElementById('inq-delete-btn').style.display = 'block';
+          renderPreview();
+        } else {
+          document.getElementById('preview-section').style.display = 'none';
+          document.getElementById('inq-delete-btn').style.display = 'none';
+        }
+      }
+    } catch(e) {}
+  }
+
+  async function clearData() {
+    const sure = await showConfirm('Apakah Anda yakin ingin menghapus SELURUH data Inquiry yang tersimpan?', 'Hapus Data');
+    if (!sure) return;
+    try {
+      const res = await fetch(`${CONFIG.API_URL}/raw/inquiry`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Data Inquiry berhasil dihapus', 'success');
+        _previewData = [];
+        document.getElementById('preview-section').style.display = 'none';
+        document.getElementById('inq-delete-btn').style.display = 'none';
+      }
+    } catch(e) {
+      showToast('Gagal menghapus data', 'danger');
+    }
+  }
+
+  function renderPreview() {
+    buildTable('preview-table', _previewData, _previewCols, null, _currentPage, 10);
+  }
+
+  function changePage(p) {
+    _currentPage = p;
+    renderPreview();
+  }
+
+  function setupDragDrop() {
+    const z = document.getElementById('inq-drop-zone');
+    z.addEventListener('dragover', e=>{e.preventDefault();z.style.borderColor='#6366f1'});
+    z.addEventListener('dragleave', ()=>{z.style.borderColor=''});
+    z.addEventListener('drop', e=>{e.preventDefault();z.style.borderColor='';const f=e.dataTransfer.files[0];if(f)setFile(f)});
+  }
+
+  function onFileSelected(e) { const f=e.target.files[0]; if(f) setFile(f); }
+
+  function setFile(file) {
+    if (!file.name.match(/\.(xlsx|xls)$/i)) { showToast('File harus .xlsx atau .xls','danger'); return; }
+    _selectedFile = file;
+    document.getElementById('inq-icon').textContent  = '📄';
+    document.getElementById('inq-title').textContent = file.name;
+    document.getElementById('inq-desc').textContent  = `${(file.size/1024/1024).toFixed(2)} MB — Klik "Upload ke Server"`;
+    document.getElementById('inq-drop-zone').style.borderColor = '#6366f1';
+    document.getElementById('inq-import-btn').disabled = false;
+  }
+
+  async function startImport() {
+    if (!_selectedFile) { showToast('Pilih file terlebih dahulu!','warning'); return; }
+    const btn = document.getElementById('inq-import-btn');
+    btn.disabled = true; btn.textContent = '⏳ Mengunggah...';
+    document.getElementById('inq-progress').classList.add('show');
+
+    try {
+      const result = await uploadFile('inquiry', _selectedFile, (pct, msg) => {
+        document.getElementById('inq-pbar').style.width  = pct + '%';
+        document.getElementById('inq-ptext').textContent = msg;
+      });
+
+      // Update result
+      const resultEl = document.getElementById('inq-result');
+      resultEl.className = 'import-result show';
+      resultEl.innerHTML = `
+        <div class="alert alert-success show" style="display:flex">
+          ✅ <strong>${formatNumber(result.count)}</strong> baris data Inquiry berhasil diunggah dan disimpan ke server.
+        </div>`;
+
+      document.getElementById('inq-icon').textContent = '✅';
+      showToast(`✅ ${formatNumber(result.count)} baris Inquiry berhasil diunggah!`, 'success', 5000);
+      
+      // Render Preview
+      if (result.preview && result.preview.length > 0) {
+        loadPreview(); // reload all data to show proper pagination
+      }
+    } catch(err) {
+      document.getElementById('inq-result').className = 'import-result show';
+      document.getElementById('inq-result').innerHTML = `<div class="alert alert-danger show" style="display:flex">❌ ${err.message}</div>`;
+      showToast('Upload gagal: ' + err.message, 'danger');
+    } finally {
+      btn.disabled = false; btn.textContent = '📥 Upload ke Server';
+    }
+  }
+</script>
+</body>
+</html>

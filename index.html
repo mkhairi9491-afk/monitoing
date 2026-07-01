@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Monitoring Dashboard</title>
+  <meta name="description" content="Sistem Monitoring Penjualan — Login">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="login-float-1"></div>
+<div class="login-float-2"></div>
+<div class="login-float-3"></div>
+
+<div class="login-page">
+  <div class="login-card">
+    <div class="login-logo">
+      <img src="https://www.aswfoods.com/img/logo.png" style="max-height:90px;margin-bottom:12px;background:#fff;padding:8px 20px;border-radius:12px;box-shadow:var(--shadow-sm)" alt="ASW Foods">
+      <h1 style="font-size:22px">ASW Monitoring</h1>
+      <p>Sistem Monitoring Penjualan &amp; Distribusi</p>
+    </div>
+
+    <!-- Alert error -->
+    <div class="alert alert-danger" id="login-alert">
+      <span>⚠️</span><span id="login-alert-msg">Error</span>
+    </div>
+
+    <!-- Form Container -->
+    <div id="form-container">
+      <!-- Login Form -->
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="username">Username</label>
+          <div class="input-wrapper">
+            <span class="input-icon">👤</span>
+            <input type="text" id="username" class="form-control" placeholder="Masukkan username" autocomplete="username" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <div class="input-wrapper">
+            <span class="input-icon">🔐</span>
+            <input type="password" id="password" class="form-control" placeholder="Masukkan password" autocomplete="current-password" required>
+            <button type="button" class="toggle-pass" onclick="togglePassword(event, 'password')">👁️</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary" id="login-btn">🚀 Masuk ke Dashboard</button>
+        <div style="text-align:center;margin-top:12px">
+          <a href="#" onclick="toggleForm('register')" style="font-size:13px;color:#3b82f6;text-decoration:none">Belum punya akun? Daftar sekarang</a>
+        </div>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" onsubmit="handleRegister(event)" style="display:none">
+        <div class="form-group">
+          <label for="reg-nama">Nama Lengkap</label>
+          <div class="input-wrapper">
+            <span class="input-icon">📛</span>
+            <input type="text" id="reg-nama" class="form-control" placeholder="Masukkan nama lengkap" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="reg-username">Username</label>
+          <div class="input-wrapper">
+            <span class="input-icon">👤</span>
+            <input type="text" id="reg-username" class="form-control" placeholder="Pilih username" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password</label>
+          <div class="input-wrapper">
+            <span class="input-icon">🔐</span>
+            <input type="password" id="reg-password" class="form-control" placeholder="Pilih password" required>
+            <button type="button" class="toggle-pass" onclick="togglePassword(event, 'reg-password')">👁️</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary" id="register-btn" style="background:#10b981">Daftar Akun</button>
+        <div style="text-align:center;margin-top:12px">
+          <a href="#" onclick="toggleForm('login')" style="font-size:13px;color:#64748b;text-decoration:none">Kembali ke Login</a>
+        </div>
+      </form>
+    </div>
+
+    <div style="text-align:center;margin-top:20px">
+      <p style="font-size:12px;color:#94a3b8">© 2025 Monitoring Dashboard v3.0 &nbsp;|&nbsp; Backend Server</p>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+<script src="assets/js/app.js"></script>
+<script>
+  // ─── INIT ────────────────────────────────────────────────────────────
+  loadSession();
+  if (isLoggedIn()) { window.location.href = 'dashboard.html'; }
+
+  // ─── UI HELPERS ───────────────────────────────────────────────────────
+  function showAlert(msg) {
+    const el = document.getElementById('login-alert');
+    document.getElementById('login-alert-msg').textContent = msg;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 6000);
+  }
+
+  function toggleForm(type) {
+    document.getElementById('login-form').style.display = type === 'login' ? 'block' : 'none';
+    document.getElementById('register-form').style.display = type === 'register' ? 'block' : 'none';
+  }
+
+  // ─── LOGIN ────────────────────────────────────────────────────────────
+  async function handleLogin(event) {
+    event.preventDefault();
+    const btn = document.getElementById('login-btn');
+    const u = document.getElementById('username').value.trim();
+    const p = document.getElementById('password').value.trim();
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Memverifikasi...';
+
+    try {
+      const user = await doLogin(u, p);
+      saveSession({ id: user.id, username: user.username, nama: user.nama, level: user.level });
+      btn.textContent = '✅ Berhasil! Mengalihkan...';
+      showToast('Selamat datang, ' + (user.nama || user.username) + '!', 'success');
+      setTimeout(() => window.location.href = 'dashboard.html', 600);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '🚀 Masuk ke Dashboard';
+      showAlert(err.message);
+    }
+  }
+
+  // ─── REGISTER ─────────────────────────────────────────────────────────
+  async function handleRegister(event) {
+    event.preventDefault();
+    const btn = document.getElementById('register-btn');
+    const n = document.getElementById('reg-nama').value.trim();
+    const u = document.getElementById('reg-username').value.trim();
+    const p = document.getElementById('reg-password').value.trim();
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Memproses...';
+
+    try {
+      const res = await doRegister(u, p, n);
+      showToast(res.message, 'success', 6000);
+      toggleForm('login');
+      document.getElementById('username').value = u;
+      document.getElementById('password').value = '';
+    } catch (err) {
+      showAlert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Daftar Akun';
+    }
+  }
+
+  // ─── TOGGLE PASSWORD ──────────────────────────────────────────────────
+  function togglePassword(e, id) {
+    const p = document.getElementById(id);
+    p.type = p.type === 'password' ? 'text' : 'password';
+    e.currentTarget.textContent = p.type === 'password' ? '👁️' : '🙈';
+  }
+</script>
+</body>
+</html>

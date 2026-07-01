@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoring per Distributor — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://npmcdn.com/flatpickr/dist/l10n/id.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="filter-bar">
+        <div class="filter-group">
+          <span class="filter-label">Distributor:</span>
+          <select class="filter-select" id="f-dist" onchange="applyFilter()"><option value="">Semua</option></select>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Tampilkan:</span>
+          <select class="filter-select" id="f-src" onchange="applyFilter()">
+            <option value="both">Inquiry + Sell Out</option>
+            <option value="inquiry">Inquiry Saja</option>
+            <option value="sellout">Sell Out Saja</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Dari:</span>
+          <input type="text" class="flatpickr-input" class="filter-select" id="f-start" onchange="applyFilter()" style="padding:6px;width:130px">
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Sampai:</span>
+          <input type="text" class="flatpickr-input" class="filter-select" id="f-end" onchange="applyFilter()" style="padding:6px;width:130px">
+        </div>
+        <button class="btn btn-add btn-sm" onclick="exportTableToExcel(_tblData,'mon_distributor')">⬇️ Excel</button>
+        <button class="btn btn-info btn-sm" onclick="exportToPDF('Monitoring per Distributor')">🖨️ PDF</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card purple"><div class="kpi-header"><div class="kpi-icon">📈</div><span class="kpi-label">Inquiry (Penawaran)</span></div><div class="kpi-value" id="k-inq">—</div><div class="kpi-sub">Gross Amount</div></div>
+        <div class="kpi-card green"><div class="kpi-header"><div class="kpi-icon">💰</div><span class="kpi-label">Sell Out (Kinerja Real)</span></div><div class="kpi-value" id="k-so">—</div><div class="kpi-sub">Nett Amount</div></div>
+        <div class="kpi-card amber"><div class="kpi-header"><div class="kpi-icon">📦</div><span class="kpi-label">Total Karton</span></div><div class="kpi-value" id="k-ktn">—</div><div class="kpi-sub">Dari Kinerja Real</div></div>
+        <div class="kpi-card blue"><div class="kpi-header"><div class="kpi-icon">🏭</div><span class="kpi-label">Distributor</span></div><div class="kpi-value" id="k-cnt">—</div><div class="kpi-sub">Dalam Filter</div></div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="chart-card col-12">
+          <div class="chart-header">
+            <div><div class="chart-title">📊 Penawaran vs Kinerja Real per Distributor</div><div class="chart-subtitle">Gross Inquiry & Nett Sell Out</div></div>
+          </div>
+          <div class="chart-container" style="height:320px"><canvas id="chart-main"></canvas></div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-header"><div class="table-title">📋 Detail per Distributor</div></div>
+        <div id="table-main"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+let _inqAll=[], _soAll=[], _chart, _tblData=[];
+document.addEventListener('DOMContentLoaded', async () => {
+  renderLayout('mon-distributor','Monitoring per Distributor');
+  showLoading('Memuat data...');
+  _inqAll = await getInquiryDataAsync();
+  _soAll  = await getSelloutDataAsync();
+  hideLoading();
+  buildFilters();
+  applyFilter();
+});
+function buildFilters() {
+  const keys = [...new Set([..._inqAll.map(r=>r['BRANCH NAME']).filter(Boolean),..._soAll.map(r=>r['BRANCH NAME']).filter(Boolean)])].sort();
+  const sel = document.getElementById('f-dist');
+  keys.forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=k.length>35?k.substring(0,33)+'…':k;sel.appendChild(o);});
+}
+function applyFilter() {
+  const dist = document.getElementById('f-dist').value;
+  const src  = document.getElementById('f-src').value;
+  const start= document.getElementById('f-start').value;
+  const end  = document.getElementById('f-end').value;
+  
+  let inq = filterDataByDateRange(_inqAll, start, end);
+  let so  = filterDataByDateRange(_soAll, start, end);
+  
+  if (dist) { inq=inq.filter(r=>r['BRANCH NAME']===dist); so=so.filter(r=>r['BRANCH NAME']===dist); }
+  document.getElementById('k-inq').textContent = formatRupiah(sumField(inq,'GROSS'));
+  document.getElementById('k-so').textContent  = formatRupiah(sumField(so,'NETT AMOUNT'));
+  document.getElementById('k-ktn').textContent = formatNumber(calculateKarton(so));
+  const inqAgg=aggregateByField(inq,'BRANCH NAME','GROSS');
+  const soAgg =aggregateByField(so, 'BRANCH NAME','NETT AMOUNT');
+  const ktnMap={};
+  so.forEach(r=>{const k=r['BRANCH NAME']||'?';if(!ktnMap[k])ktnMap[k]=0;let v=parseFloat(r['KTN']||r['KARTON']||r['CARTON']||0);if(!v){const q=parseFloat(r['QTY']||r['QTY3 (PCS)']||r['QTY1 (CAR)']||0),i=parseFloat(r['ISI']||1);v=i>0?q/i:0;}ktnMap[k]+=v;});
+  const keys=[...new Set([...inqAgg.map(r=>r.label),...soAgg.map(r=>r.label)])];
+  document.getElementById('k-cnt').textContent = keys.length;
+  const im=Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  const sm=Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  _tblData=keys.map(k=>({'Distributor':k,'Gross Inquiry':im[k]||0,'Nett Sell Out':sm[k]||0,'Karton':Math.round(ktnMap[k]||0)})).sort((a,b)=>b['Nett Sell Out']-a['Nett Sell Out']);
+  const ds=[];
+  if(src!=='sellout') ds.push({label:'Inquiry (Gross)',data:keys.slice(0,15).map(k=>im[k]||0),backgroundColor:'rgba(99,102,241,0.8)',borderRadius:4});
+  if(src!=='inquiry') ds.push({label:'Sell Out (Nett)',data:keys.slice(0,15).map(k=>sm[k]||0),backgroundColor:'rgba(16,185,129,0.8)',borderRadius:4});
+  const ctx=document.getElementById('chart-main').getContext('2d');
+  if(_chart)_chart.destroy();
+  _chart=new Chart(ctx,{type:'bar',data:{labels:keys.slice(0,15).map(k=>k.length>22?k.substring(0,20)+'…':k),datasets:ds},options:CHART_DEFAULTS});
+  let html='<div class="table-wrapper"><table><thead><tr><th>#</th><th>Distributor</th><th>Gross Inquiry</th><th>Nett Sell Out</th><th>Karton</th></tr></thead><tbody>';
+  _tblData.forEach((r,i)=>{html+=`<tr><td>${i+1}</td><td>${r['Distributor']}</td><td class="number">${formatRupiahFull(r['Gross Inquiry'])}</td><td class="number">${formatRupiahFull(r['Nett Sell Out'])}</td><td class="number">${formatNumber(r['Karton'])}</td></tr>`;});
+  html+='</tbody></table></div>';
+  document.getElementById('table-main').innerHTML=html;
+}
+</script>
+</body>
+</html>
+

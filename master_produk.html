@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master Produk — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">📦 Master Data Produk</div>
+          <div class="table-actions">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="search-input" placeholder="Cari produk..." oninput="onSearch()">
+            </div>
+            <select class="filter-select" id="filter-group" onchange="onFilter()">
+              <option value="">Semua Group</option>
+            </select>
+            <button class="btn btn-add" onclick="openAdd()">➕ Tambah</button>
+            <button class="btn btn-info" onclick="exportTableToExcel(getData(), 'master_produk')">⬇️ Excel</button>
+          </div>
+        </div>
+        <div id="table-container"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="form-modal">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">Tambah Produk</div>
+      <button class="modal-close" onclick="closeModal('form-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode Produk <span style="color:var(--accent-danger)">*</span></label>
+          <input type="text" class="form-control" id="f-product_code" placeholder="Contoh: APL-CO-01">
+        </div>
+        <div class="form-group">
+          <label>Product Group</label>
+          <input type="text" class="form-control" id="f-product_group" placeholder="Contoh: APILO 6">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Nama Produk <span style="color:var(--accent-danger)">*</span></label>
+        <input type="text" class="form-control" id="f-product_name" placeholder="Nama lengkap produk">
+      </div>
+      <div class="form-row col-3">
+        <div class="form-group">
+          <label>Isi (per Karton)</label>
+          <input type="number" class="form-control" id="f-isi" placeholder="Contoh: 6">
+        </div>
+        <div class="form-group">
+          <label>R/F</label>
+          <select class="form-control" id="f-rf">
+            <option value="REG">REG</option>
+            <option value="FES">FES</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>NPL</label>
+          <select class="form-control" id="f-npl">
+            <option value="NON">NON</option>
+            <option value="NPL">NPL</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>TOP 6</label>
+        <select class="form-control" id="f-top_6">
+          <option value="NON">NON</option>
+          <option value="TOP">TOP</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('form-modal')">Batal</button>
+      <button class="btn btn-add" onclick="saveRecord()">💾 Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  const SHEET = 'produk';
+  const FIELDS = ['product_code','product_group','product_name','isi','r/f','npl','top_6'];
+  let _allData = [], editIndex = -1, currentPage = 1, searchQuery = '', filterGroup = '';
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    renderLayout('master-produk', 'Master Produk');
+    showLoading('Memuat master data...');
+    _allData = await getMasterDataAsync(SHEET);
+    hideLoading();
+    populateGroupFilter();
+    renderTable();
+  });
+
+  function getData() { return _allData; }
+
+  function populateGroupFilter() {
+    const groups = [...new Set(getData().map(r => r.product_group).filter(Boolean))].sort();
+    const sel = document.getElementById('filter-group');
+    groups.forEach(g => { const o = document.createElement('option'); o.value = g; o.textContent = g; sel.appendChild(o); });
+  }
+
+  function getFiltered() {
+    let data = getData();
+    if (filterGroup) data = data.filter(r => r.product_group === filterGroup);
+    if (searchQuery) data = filterData(data, searchQuery, FIELDS);
+    return data;
+  }
+
+  function renderTable() {
+    const filtered = getFiltered();
+    buildTable('table-container', filtered, [
+      { label: '#', key: null, render: (v,r,i) => i+1 },
+      { label: 'Kode Produk', key: 'product_code', render: v => `<code style="color:#a5b4fc">${v}</code>` },
+      { label: 'Product Group', key: 'product_group', render: v => v ? `<span class="badge badge-purple">${v}</span>` : '' },
+      { label: 'Nama Produk', key: 'product_name' },
+      { label: 'Isi', key: 'isi', class: 'number' },
+      { label: 'R/F', key: 'r/f', render: v => v ? `<span class="badge badge-${v==='FES'?'amber':'gray'}">${v}</span>` : '' },
+      { label: 'NPL', key: 'npl', render: v => v && v!=='NON' ? `<span class="badge badge-red">${v}</span>` : `<span class="badge badge-gray">${v}</span>` },
+      { label: 'TOP6', key: 'top_6', render: v => v && v!=='NON' ? `<span class="badge badge-green">${v}</span>` : `<span class="badge badge-gray">${v}</span>` },
+    ], { edit: 'openEdit', delete: 'deleteRecord', page: 'changePage' }, currentPage);
+  }
+
+  function onSearch() { searchQuery = document.getElementById('search-input').value; currentPage = 1; renderTable(); }
+  function onFilter() { filterGroup = document.getElementById('filter-group').value; currentPage = 1; renderTable(); }
+  function changePage(p) { currentPage = p; renderTable(); }
+
+  function openAdd() {
+    editIndex = -1;
+    document.getElementById('modal-title').textContent = 'Tambah Produk';
+    ['product_code','product_group','product_name','isi'].forEach(f => { const el = document.getElementById('f-' + f); if(el) el.value = ''; });
+    ['rf','npl','top_6'].forEach(f => { const el = document.getElementById('f-' + f); if(el) el.value = 'NON'; });
+    openModal('form-modal');
+  }
+
+  function openEdit(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const all = getData();
+    editIndex = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    document.getElementById('modal-title').textContent = 'Edit Produk';
+    document.getElementById('f-product_code').value = realRow.product_code || '';
+    document.getElementById('f-product_group').value = realRow.product_group || '';
+    document.getElementById('f-product_name').value = realRow.product_name || '';
+    document.getElementById('f-isi').value = realRow.isi || '';
+    document.getElementById('f-rf').value = realRow['r/f'] || 'REG';
+    document.getElementById('f-npl').value = realRow.npl || 'NON';
+    document.getElementById('f-top_6').value = realRow.top_6 || 'NON';
+    openModal('form-modal');
+  }
+
+  async function saveRecord() {
+    const code = document.getElementById('f-product_code').value.trim();
+    const name = document.getElementById('f-product_name').value.trim();
+    if (!code || !name) { showToast('Kode dan Nama wajib diisi!', 'warning'); return; }
+    const record = {
+      product_code: code,
+      product_group: document.getElementById('f-product_group').value.trim(),
+      product_name: name,
+      isi: document.getElementById('f-isi').value.trim(),
+      'r/f': document.getElementById('f-rf').value,
+      npl: document.getElementById('f-npl').value,
+      top_6: document.getElementById('f-top_6').value
+    };
+    if (editIndex === -1) { await addMasterRecord(SHEET, record); _allData = await getMasterDataAsync(SHEET); showToast('Produk ditambahkan!', 'success'); }
+    else { await editMasterRecord(SHEET, editIndex, record); _allData = await getMasterDataAsync(SHEET); showToast('Produk diperbarui!', 'success'); }
+    closeModal('form-modal');
+    renderTable();
+  }
+
+  async function deleteRecord(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const all = getData();
+    const realIdx = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    const ok = await showConfirm(`Hapus produk "${realRow.product_name}"?`);
+    if (!ok) return;
+    await deleteMasterRecord(SHEET, realIdx); _allData = await getMasterDataAsync(SHEET);
+    showToast('Produk dihapus!', 'success');
+    renderTable();
+  }
+</script>
+</body>
+</html>

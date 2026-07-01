@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master Salesman — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">👨‍💼 Master Data Salesman</div>
+          <div class="table-actions">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="search-input" placeholder="Cari salesman..." oninput="onSearch()">
+            </div>
+            <select class="filter-select" id="filter-dist" onchange="onFilter()">
+              <option value="">Semua Distributor</option>
+            </select>
+            <button class="btn btn-add" onclick="openAdd()">➕ Tambah</button>
+            <button class="btn btn-info" onclick="exportTableToExcel(getData(), 'master_salesman')">⬇️ Excel</button>
+          </div>
+        </div>
+        <div id="table-container"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="form-modal">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">Tambah Salesman</div>
+      <button class="modal-close" onclick="closeModal('form-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode Distributor</label>
+          <input type="text" class="form-control" id="f-kd_dist" placeholder="Contoh: DABGL001">
+        </div>
+        <div class="form-group">
+          <label>Depo</label>
+          <input type="text" class="form-control" id="f-depo" placeholder="Contoh: BENGKULU">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode RSM</label>
+          <input type="text" class="form-control" id="f-kd_rsm" placeholder="Kode RSM">
+        </div>
+        <div class="form-group">
+          <label>Nama RSM</label>
+          <input type="text" class="form-control" id="f-name_rsm" placeholder="Nama RSM">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode ASM</label>
+          <input type="text" class="form-control" id="f-kd_asm" placeholder="Kode ASM">
+        </div>
+        <div class="form-group">
+          <label>Nama ASM</label>
+          <input type="text" class="form-control" id="f-name_asm" placeholder="Nama ASM">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode SPV</label>
+          <input type="text" class="form-control" id="f-kd_spv" placeholder="Kode SPV">
+        </div>
+        <div class="form-group">
+          <label>Nama SPV</label>
+          <input type="text" class="form-control" id="f-name_spv" placeholder="Nama SPV">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode SE <span style="color:var(--accent-danger)">*</span></label>
+          <input type="text" class="form-control" id="f-kode_se" placeholder="Contoh: SEABGL01">
+        </div>
+        <div class="form-group">
+          <label>Nama SE <span style="color:var(--accent-danger)">*</span></label>
+          <input type="text" class="form-control" id="f-nama_se" placeholder="Nama lengkap SE">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Target 5 Pilar (Sebulan)</label>
+          <input type="number" class="form-control" id="f-target_5pilar" placeholder="Contoh: 150000000">
+        </div>
+        <div class="form-group"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('form-modal')">Batal</button>
+      <button class="btn btn-add" onclick="saveRecord()">💾 Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  const SHEET = 'salesman';
+  const FIELDS = ['kd_dist','kd_rsm','name_rsm','kd_asm','name_asm','kd_spv','name_spv','kode_se','nama_se','depo','target_5pilar'];
+  let _allData = [], editIndex = -1, currentPage = 1, searchQuery = '', filterDist = '';
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    renderLayout('master-salesman', 'Master Salesman');
+    showLoading('Memuat master data...');
+    _allData = await getMasterDataAsync(SHEET);
+    hideLoading();
+    populateDistFilter();
+    renderTable();
+  });
+
+  function getData() { return _allData; }
+
+  function populateDistFilter() {
+    const dists = [...new Set(getData().map(r => r.kd_dist).filter(Boolean))].sort();
+    const sel = document.getElementById('filter-dist');
+    dists.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; sel.appendChild(o); });
+  }
+
+  function getFiltered() {
+    let data = getData();
+    if (filterDist) data = data.filter(r => r.kd_dist === filterDist);
+    if (searchQuery) data = filterData(data, searchQuery, FIELDS);
+    return data;
+  }
+
+  function renderTable() {
+    buildTable('table-container', getFiltered(), [
+      { label: '#', key: null, render: (v,r,i) => i+1 },
+      { label: 'Kode Dist', key: 'kd_dist', render: v => `<span class="badge badge-blue">${v||''}</span>` },
+      { label: 'Kode SE', key: 'kode_se', render: v => `<code style="color:#a5b4fc">${v||''}</code>` },
+      { label: 'Nama SE', key: 'nama_se' },
+      { label: 'RSM', key: 'name_rsm', render: v => v || '<span style="color:var(--text-muted)">-</span>' },
+      { label: 'ASM', key: 'name_asm', render: v => v || '<span style="color:var(--text-muted)">-</span>' },
+      { label: 'SPV', key: 'name_spv', render: v => v || '<span style="color:var(--text-muted)">-</span>' },
+      { label: 'Depo', key: 'depo', render: v => v ? `<span class="badge badge-cyan">${v}</span>` : '' },
+      { label: 'Target 5 Pilar', key: 'target_5pilar', render: v => v ? formatRupiahFull(v) : '<span style="color:var(--text-muted)">0</span>' },
+    ], { edit: 'openEdit', delete: 'deleteRecord', page: 'changePage' }, currentPage);
+  }
+
+  function onSearch() { searchQuery = document.getElementById('search-input').value; currentPage = 1; renderTable(); }
+  function onFilter() { filterDist = document.getElementById('filter-dist').value; currentPage = 1; renderTable(); }
+  function changePage(p) { currentPage = p; renderTable(); }
+
+  function openAdd() {
+    editIndex = -1;
+    document.getElementById('modal-title').textContent = 'Tambah Salesman';
+    FIELDS.forEach(f => { const el = document.getElementById('f-' + f); if(el) el.value = ''; });
+    openModal('form-modal');
+  }
+
+  function openEdit(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const all = getData();
+    editIndex = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    document.getElementById('modal-title').textContent = 'Edit Salesman';
+    FIELDS.forEach(f => { const el = document.getElementById('f-' + f); if(el) el.value = realRow[f] || ''; });
+    openModal('form-modal');
+  }
+
+  async function saveRecord() {
+    const kode = document.getElementById('f-kode_se').value.trim();
+    const nama = document.getElementById('f-nama_se').value.trim();
+    if (!kode || !nama) { showToast('Kode SE dan Nama SE wajib diisi!', 'warning'); return; }
+    const record = {};
+    FIELDS.forEach(f => { record[f] = document.getElementById('f-' + f).value.trim(); });
+    if (editIndex === -1) { await addMasterRecord(SHEET, record); _allData = await getMasterDataAsync(SHEET); showToast('Salesman ditambahkan!', 'success'); }
+    else { await editMasterRecord(SHEET, editIndex, record); _allData = await getMasterDataAsync(SHEET); showToast('Salesman diperbarui!', 'success'); }
+    closeModal('form-modal');
+    renderTable();
+  }
+
+  async function deleteRecord(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const all = getData();
+    const realIdx = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    const ok = await showConfirm(`Hapus salesman "${realRow.nama_se}"?`);
+    if (!ok) return;
+    await deleteMasterRecord(SHEET, realIdx); _allData = await getMasterDataAsync(SHEET);
+    showToast('Salesman dihapus!', 'success');
+    renderTable();
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Management — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">👥 User Management</div>
+          <div class="table-actions">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="search-input" placeholder="Cari user..." oninput="onSearch()">
+            </div>
+            <select class="filter-select" id="filter-level" onchange="onFilter()">
+              <option value="">Semua Level</option>
+            </select>
+            <button class="btn btn-add" onclick="openAdd()">➕ Tambah User</button>
+          </div>
+        </div>
+        <div id="table-container"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="form-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">Tambah User</div>
+      <button class="modal-close" onclick="closeModal('form-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Username <span style="color:var(--accent-danger)">*</span></label>
+        <input type="text" class="form-control" id="f-username" placeholder="Username login">
+      </div>
+      <div class="form-group">
+        <label>Password <span style="color:var(--accent-danger)">*</span></label>
+        <div class="input-wrapper">
+          <input type="password" class="form-control" id="f-password" placeholder="Password">
+          <button type="button" class="toggle-pass" onclick="togglePass()" id="tp-btn">👁️</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Nama Lengkap <span style="color:var(--accent-danger)">*</span></label>
+        <input type="text" class="form-control" id="f-nama" placeholder="Nama lengkap user">
+      </div>
+      <div class="form-group">
+        <label>Level / Role</label>
+        <select class="form-control" id="f-level">
+          <option value="Admin">Admin</option>
+          <option value="User">User</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Status</label>
+        <select class="form-control" id="f-status">
+          <option value="Approved">Approved</option>
+          <option value="Pending">Pending</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('form-modal')">Batal</button>
+      <button class="btn btn-add" onclick="saveRecord()">💾 Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  const SHEET = 'login';
+  let _allData = [], editIndex = -1, currentPage = 1, searchQuery = '', filterLevel = '';
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    renderLayout('master-user', 'User Management');
+    // Ensure only Admin can access
+    if (APP.session.level.toLowerCase() !== 'admin') {
+      document.body.innerHTML = '<h2>Access Denied</h2><p>Hanya Admin yang dapat mengakses halaman ini.</p>';
+      return;
+    }
+    await loadData();
+  });
+
+  async function loadData() {
+    showLoading('Memuat master data...');
+    _allData = await getMasterDataAsync(SHEET);
+    hideLoading();
+    populateLevelFilter();
+    renderTable();
+  }
+
+  function populateLevelFilter() {
+    const levels = [...new Set(_allData.map(r => r.level).filter(Boolean))].sort();
+    const sel = document.getElementById('filter-level');
+    sel.innerHTML = '<option value="">Semua Level</option>';
+    levels.forEach(l => { const o = document.createElement('option'); o.value = l; o.textContent = l; sel.appendChild(o); });
+  }
+
+  function getFiltered() {
+    let data = _allData;
+    if (filterLevel) data = data.filter(r => r.level === filterLevel);
+    if (searchQuery) data = filterData(data, searchQuery, ['username','nama','level','status']);
+    return data;
+  }
+
+  const LEVEL_COLORS = { Admin: 'badge-red', User: 'badge-blue' };
+
+  function renderTable() {
+    buildTable('table-container', getFiltered(), [
+      { label: '#', key: 'id', render: (v,r,i) => v || (i+1) },
+      { label: 'Username', key: 'username', render: v => `<strong>${v}</strong>` },
+      { label: 'Nama Lengkap', key: 'nama' },
+      { label: 'Password', key: 'password', render: v => `<span style="color:var(--text-muted);font-family:monospace">••••••</span>` },
+      { label: 'Level', key: 'level', render: v => v ? `<span class="badge ${LEVEL_COLORS[v]||'badge-gray'}">${v}</span>` : '' },
+      { label: 'Status', key: 'status', render: v => v==='Pending' ? `<span class="badge badge-yellow">Pending</span>` : `<span class="badge badge-green">Approved</span>` },
+    ], { 
+      edit: 'openEdit', 
+      delete: 'deleteRecord', 
+      page: 'changePage', 
+      approve: 'approveRecord' 
+    }, currentPage);
+  }
+
+  // Override buildTable slightly to inject approve button
+  const originalBuildTable = buildTable;
+  window.buildTable = function(containerId, data, columns, actions, page) {
+    originalBuildTable(containerId, data, columns, actions, page);
+    // Add approve button if pending
+    const rows = document.querySelectorAll('#'+containerId+' tbody tr');
+    const start = (page-1)*20;
+    data.slice(start, start+20).forEach((row, i) => {
+      if (row.status === 'Pending') {
+        const actionTd = rows[i].querySelector('td:last-child > div');
+        if (actionTd) {
+          actionTd.insertAdjacentHTML('afterbegin', `<button class="btn btn-success btn-sm" onclick="approveRecord(${start+i})" title="Approve">✔️</button>`);
+        }
+      }
+    });
+  }
+
+  function onSearch() { searchQuery = document.getElementById('search-input').value; currentPage = 1; renderTable(); }
+  function onFilter() { filterLevel = document.getElementById('filter-level').value; currentPage = 1; renderTable(); }
+  function changePage(p) { currentPage = p; renderTable(); }
+
+  function getNextId() {
+    const maxId = Math.max(0, ..._allData.map(r => parseInt(r.id)||0));
+    return maxId + 1;
+  }
+
+  function openAdd() {
+    editIndex = -1;
+    document.getElementById('modal-title').textContent = 'Tambah User';
+    ['f-username','f-password','f-nama'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('f-level').value = 'User';
+    document.getElementById('f-status').value = 'Approved';
+    openModal('form-modal');
+  }
+
+  function openEdit(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    editIndex = _allData.findIndex(r => String(r.username) === String(realRow.username));
+    document.getElementById('modal-title').textContent = 'Edit User';
+    document.getElementById('f-username').value = realRow.username || '';
+    document.getElementById('f-password').value = realRow.password || '';
+    document.getElementById('f-nama').value = realRow.nama || '';
+    document.getElementById('f-level').value = realRow.level || 'User';
+    document.getElementById('f-status').value = realRow.status || 'Approved';
+    openModal('form-modal');
+  }
+
+  async function saveRecord() {
+    const username = document.getElementById('f-username').value.trim();
+    const password = document.getElementById('f-password').value.trim();
+    const nama = document.getElementById('f-nama').value.trim();
+    if (!username || !password || !nama) { showToast('Username, Password, dan Nama wajib diisi!', 'warning'); return; }
+
+    if (editIndex === -1) {
+      const existing = _allData.find(r => r.username === username);
+      if (existing) { showToast('Username sudah digunakan!', 'danger'); return; }
+    }
+
+    const record = {
+      id: editIndex === -1 ? getNextId() : _allData[editIndex]?.id,
+      username, password, nama,
+      level: document.getElementById('f-level').value,
+      status: document.getElementById('f-status').value || 'Approved'
+    };
+    
+    if (editIndex === -1) { 
+      await addMasterRecord(SHEET, record); 
+      showToast('User ditambahkan!', 'success'); 
+    } else { 
+      await editMasterRecord(SHEET, editIndex, record); 
+      showToast('User diperbarui!', 'success'); 
+    }
+    
+    closeModal('form-modal');
+    await loadData();
+  }
+
+  async function deleteRecord(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    if (APP.session && APP.session.username === realRow.username) {
+      showToast('Tidak dapat menghapus akun yang sedang login!', 'danger'); return;
+    }
+    const realIdx = _allData.findIndex(r => String(r.username) === String(realRow.username));
+    const ok = await showConfirm(`Hapus user "${realRow.username}" (${realRow.nama})?`);
+    if (!ok) return;
+    
+    await deleteMasterRecord(SHEET, realIdx);
+    showToast('User dihapus!', 'success');
+    await loadData();
+  }
+
+  async function approveRecord(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const realIdx = _allData.findIndex(r => String(r.username) === String(realRow.username));
+    
+    const ok = await showConfirm(`Approve pendaftaran user "${realRow.username}"?`, 'Konfirmasi Approval');
+    if (!ok) return;
+
+    try {
+      await approveUser(realIdx);
+      showToast('User telah diapprove!', 'success');
+      await loadData();
+    } catch(err) {
+      showToast(err.message, 'danger');
+    }
+  }
+
+  function togglePass() {
+    const el = document.getElementById('f-password');
+    const btn = document.getElementById('tp-btn');
+    el.type = el.type === 'password' ? 'text' : 'password';
+    btn.textContent = el.type === 'password' ? '👁️' : '🙈';
+  }
+</script>
+</body>
+</html>

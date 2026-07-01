@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoring per Produk — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://npmcdn.com/flatpickr/dist/l10n/id.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="filter-bar">
+        <div class="filter-group"><span class="filter-label">Distributor:</span><select class="filter-select" id="f-dist" onchange="applyFilter()"><option value="">Semua</option></select></div>
+        <div class="filter-group"><span class="filter-label">Group Produk:</span><select class="filter-select" id="f-group" onchange="applyFilter()"><option value="">Semua</option></select></div>
+        <div class="filter-group"><span class="filter-label">Top N:</span>
+          <select class="filter-select" id="f-topn" onchange="applyFilter()">
+            <option value="15">Top 15</option><option value="30">Top 30</option>
+            <option value="50">Top 50</option><option value="0">Semua</option>
+          </select>
+        </div>
+        <div class="filter-group"><span class="filter-label">Dari:</span><input type="text" class="flatpickr-input" class="filter-select" id="f-start" onchange="applyFilter()" style="padding:6px;width:130px"></div>
+        <div class="filter-group"><span class="filter-label">Sampai:</span><input type="text" class="flatpickr-input" class="filter-select" id="f-end" onchange="applyFilter()" style="padding:6px;width:130px"></div>
+        <button class="btn btn-add btn-sm" onclick="exportTableToExcel(_tblData,'mon_produk')">⬇️ Excel</button>
+        <button class="btn btn-info btn-sm" onclick="exportToPDF('Monitoring per Produk')">🖨️ PDF</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card purple"><div class="kpi-header"><div class="kpi-icon">📈</div><span class="kpi-label">Inquiry (Penawaran)</span></div><div class="kpi-value" id="k-inq">—</div><div class="kpi-sub">Gross Amount</div></div>
+        <div class="kpi-card green"><div class="kpi-header"><div class="kpi-icon">💰</div><span class="kpi-label">Sell Out (Kinerja Real)</span></div><div class="kpi-value" id="k-so">—</div><div class="kpi-sub">Nett Amount</div></div>
+        <div class="kpi-card amber"><div class="kpi-header"><div class="kpi-icon">📦</div><span class="kpi-label">Total Karton</span></div><div class="kpi-value" id="k-ktn">—</div><div class="kpi-sub">Dari Kinerja Real</div></div>
+        <div class="kpi-card cyan"><div class="kpi-header"><div class="kpi-icon">🏷️</div><span class="kpi-label">Produk Aktif</span></div><div class="kpi-value" id="k-cnt">—</div><div class="kpi-sub">Dalam Filter</div></div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="chart-card col-8">
+          <div class="chart-header"><div><div class="chart-title">📊 Top Produk — Penawaran vs Kinerja Real</div><div class="chart-subtitle">Gross Inquiry vs Nett Sell Out</div></div></div>
+          <div class="chart-container" style="height:300px"><canvas id="chart-main"></canvas></div>
+        </div>
+        <div class="chart-card col-4">
+          <div class="chart-header"><div class="chart-title">🥧 Distribusi Karton (Kinerja Real)</div></div>
+          <div class="chart-container" style="height:300px"><canvas id="chart-pie"></canvas></div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">📋 Detail per Produk</div>
+          <div class="search-box"><span class="search-icon">🔍</span><input type="text" id="s-input" placeholder="Cari produk..." oninput="onSearch()"></div>
+        </div>
+        <div id="table-main"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+let _inqAll=[], _soAll=[], _chartM, _chartP, _tblData=[], _allTbl=[], _searchQ='';
+document.addEventListener('DOMContentLoaded', async () => {
+  renderLayout('mon-produk','Monitoring per Produk');
+  showLoading('Memuat data...');
+  _inqAll = await getInquiryDataAsync();
+  _soAll  = await getSelloutDataAsync();
+  hideLoading();
+  buildFilters();
+  applyFilter();
+});
+function buildFilters() {
+  const dists=[...new Set([..._inqAll.map(r=>r['BRANCH NAME']),..._soAll.map(r=>r['BRANCH NAME'])].filter(Boolean))].sort();
+  // Try to get product groups from inquiry (PRD.LINE NAME) or sellout (PRODUCT GROUP 1)
+  const groups=[...new Set([..._inqAll.map(r=>r['PRD.LINE NAME']||r['PRODUCT GROUP']),..._soAll.map(r=>r['PRODUCT GROUP 1']||r['PRODUCT GROUP'])].filter(Boolean))].sort();
+  const sd=document.getElementById('f-dist'), sg=document.getElementById('f-group');
+  dists.forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d.substring(0,30);sd.appendChild(o);});
+  groups.forEach(g=>{const o=document.createElement('option');o.value=g;o.textContent=g;sg.appendChild(o);});
+}
+function applyFilter() {
+  const dist=document.getElementById('f-dist').value, group=document.getElementById('f-group').value, topN=parseInt(document.getElementById('f-topn').value)||0;
+  const start=document.getElementById('f-start').value, end=document.getElementById('f-end').value;
+  
+  let inq=filterDataByDateRange(_inqAll, start, end);
+  let so=filterDataByDateRange(_soAll, start, end);
+  
+  if(dist){inq=inq.filter(r=>r['BRANCH NAME']===dist);so=so.filter(r=>r['BRANCH NAME']===dist);}
+  if(group){inq=inq.filter(r=>(r['PRD.LINE NAME']||r['PRODUCT GROUP'])===group);so=so.filter(r=>(r['PRODUCT GROUP 1']||r['PRODUCT GROUP'])===group);}
+  document.getElementById('k-inq').textContent=formatRupiah(sumField(inq,'GROSS'));
+  document.getElementById('k-so').textContent =formatRupiah(sumField(so,'NETT AMOUNT'));
+  document.getElementById('k-ktn').textContent=formatNumber(calculateKarton(so));
+  const inqAgg=aggregateByField(inq,'PRD NAME','GROSS');
+  const soAgg =aggregateByField(so, 'PRD NAME','NETT AMOUNT');
+  const ktnMap={};
+  so.forEach(r=>{const k=r['PRD NAME']||'?';if(!ktnMap[k])ktnMap[k]=0;let v=parseFloat(r['KTN']||r['KARTON']||r['CARTON']||0);if(!v){const q=parseFloat(r['QTY']||r['QTY3 (PCS)']||r['QTY1 (CAR)']||0),i=parseFloat(r['ISI']||1);v=i>0?q/i:0;}ktnMap[k]+=v;});
+  const keys=[...new Set([...inqAgg.map(r=>r.label),...soAgg.map(r=>r.label)])];
+  document.getElementById('k-cnt').textContent=keys.length;
+  const im=Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  const sm=Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  _allTbl=keys.map(k=>({'Produk':k,'Gross Inquiry':im[k]||0,'Nett Sell Out':sm[k]||0,'Karton':Math.round(ktnMap[k]||0)})).sort((a,b)=>b['Nett Sell Out']-a['Nett Sell Out']);
+  _tblData=topN>0?_allTbl.slice(0,topN):_allTbl;
+  const disp=topN>0?_allTbl.slice(0,Math.min(topN,15)):_allTbl.slice(0,15);
+  // Main bar chart
+  const ctx1=document.getElementById('chart-main').getContext('2d');
+  if(_chartM)_chartM.destroy();
+  _chartM=new Chart(ctx1,{type:'bar',data:{labels:disp.map(r=>r['Produk'].length>22?r['Produk'].substring(0,20)+'…':r['Produk']),datasets:[{label:'Gross Inquiry',data:disp.map(r=>r['Gross Inquiry']),backgroundColor:'rgba(99,102,241,0.8)',borderRadius:3},{label:'Nett Sell Out',data:disp.map(r=>r['Nett Sell Out']),backgroundColor:'rgba(16,185,129,0.8)',borderRadius:3}]},options:{...CHART_DEFAULTS,scales:{x:{...CHART_DEFAULTS.scales.x,ticks:{...CHART_DEFAULTS.scales.x.ticks,maxRotation:40}},y:{...CHART_DEFAULTS.scales.y}}}});
+  // Pie karton top 7
+  const ktnTop=Object.entries(ktnMap).sort((a,b)=>b[1]-a[1]).slice(0,7);
+  const ctx2=document.getElementById('chart-pie').getContext('2d');
+  if(_chartP)_chartP.destroy();
+  _chartP=new Chart(ctx2,{type:'doughnut',data:{labels:ktnTop.map(([k])=>k.length>20?k.substring(0,18)+'…':k),datasets:[{data:ktnTop.map(([,v])=>v),backgroundColor:CHART_COLORS.mixed,borderColor:'#fff',borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#475569',font:{size:10},usePointStyle:true,padding:6}},tooltip:{...CHART_DEFAULTS.plugins.tooltip,callbacks:{label:ctx=>` ${formatNumber(ctx.parsed)} karton`}}},cutout:'55%'}});
+  renderTable();
+}
+function onSearch(){_searchQ=document.getElementById('s-input').value.toLowerCase();renderTable();}
+function renderTable(){
+  const data=_searchQ?_tblData.filter(r=>r['Produk'].toLowerCase().includes(_searchQ)):_tblData;
+  let html='<div class="table-wrapper"><table><thead><tr><th>#</th><th>Nama Produk</th><th>Gross Inquiry</th><th>Nett Sell Out</th><th>Karton</th></tr></thead><tbody>';
+  data.forEach((r,i)=>{html+=`<tr><td>${i+1}</td><td>${r['Produk']}</td><td class="number">${formatRupiahFull(r['Gross Inquiry'])}</td><td class="number">${formatRupiahFull(r['Nett Sell Out'])}</td><td class="number">${formatNumber(r['Karton'])}</td></tr>`;});
+  html+='</tbody></table></div>';
+  document.getElementById('table-main').innerHTML=html;
+}
+</script>
+</body>
+</html>
+

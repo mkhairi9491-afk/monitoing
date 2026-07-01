@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoring per Salesman — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://npmcdn.com/flatpickr/dist/l10n/id.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="filter-bar">
+        <div class="filter-group"><span class="filter-label">Distributor:</span><select class="filter-select" id="f-dist" onchange="onFilterChange()"><option value="">Semua</option></select></div>
+        <div class="filter-group"><span class="filter-label">Salesman:</span><select class="filter-select" id="f-sales" onchange="applyFilter()"><option value="">Semua</option></select></div>
+        <div class="filter-group"><span class="filter-label">Top N:</span>
+          <select class="filter-select" id="f-topn" onchange="applyFilter()">
+            <option value="10">Top 10</option><option value="20">Top 20</option>
+            <option value="50">Top 50</option><option value="0">Semua</option>
+          </select>
+        </div>
+        <div class="filter-group"><span class="filter-label">Dari:</span><input type="text" class="filter-select" id="f-start" style="padding:6px;width:110px"></div>
+        <div class="filter-group"><span class="filter-label">Sampai:</span><input type="text" class="filter-select" id="f-end" style="padding:6px;width:110px"></div>
+        <div class="filter-group" style="padding:6px 15px; background:var(--card-bg); border:1px solid rgba(99,102,241,0.2); border-radius:8px; margin-left:auto; box-shadow:0 2px 4px rgba(0,0,0,0.05);">
+          <span id="t-today-info" style="color:var(--primary); font-weight:bold; font-size:13px;">📅 Hari Ini: ...</span>
+        </div>
+
+        <button class="btn btn-add btn-sm" style="margin-left:10px;" onclick="exportTableToExcel(_tblData,'mon_salesman')">⬇️ Excel</button>
+        <button class="btn btn-info btn-sm" onclick="exportToPDF('Monitoring per Salesman')">🖨️ PDF</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card purple"><div class="kpi-header"><div class="kpi-icon">📈</div><span class="kpi-label">Inquiry (Penawaran)</span></div><div class="kpi-value" id="k-inq">—</div><div class="kpi-sub">Gross Amount</div></div>
+        <div class="kpi-card green"><div class="kpi-header"><div class="kpi-icon">💰</div><span class="kpi-label">Sell Out (Kinerja Real)</span></div><div class="kpi-value" id="k-so">—</div><div class="kpi-sub">Nett Amount</div></div>
+        <div class="kpi-card amber"><div class="kpi-header"><div class="kpi-icon">📦</div><span class="kpi-label">Total Karton</span></div><div class="kpi-value" id="k-ktn">—</div><div class="kpi-sub">Dari Kinerja Real</div></div>
+        <div class="kpi-card blue"><div class="kpi-header"><div class="kpi-icon">👨‍💼</div><span class="kpi-label">Salesman Aktif</span></div><div class="kpi-value" id="k-cnt">—</div><div class="kpi-sub">Dalam Filter</div></div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="chart-card col-12"><div class="chart-header"><div class="chart-title">📈 Kinerja Harian Sell Out vs Target</div></div><div class="chart-container" style="height:350px"><canvas id="chart-daily"></canvas></div></div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">📋 Detail Kinerja per Salesman</div>
+          <div class="search-box"><span class="search-icon">🔍</span><input type="text" id="s-input" placeholder="Cari salesman..." oninput="onSearch()"></div>
+        </div>
+        <div id="table-main"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+let _inqAll=[], _soAll=[], _masterSalesman=[], _chartDaily, _tblData=[], _searchQ='';
+document.addEventListener('DOMContentLoaded', async () => {
+  renderLayout('mon-salesman','Monitoring per Salesman');
+  showLoading('Memuat data...');
+  
+  const now = new Date();
+  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1, 12, 0, 0);
+  const startStr = firstDay.toISOString().split('T')[0];
+  const endStr = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+
+  flatpickr("#f-start", {
+    dateFormat: "Y-m-d",
+    altInput: true,
+    altFormat: "d/m/Y",
+    locale: "id",
+    defaultDate: startStr,
+    onChange: function() { applyFilter(); }
+  });
+
+  flatpickr("#f-end", {
+    dateFormat: "Y-m-d",
+    altInput: true,
+    altFormat: "d/m/Y",
+    locale: "id",
+    defaultDate: endStr,
+    onChange: function() { applyFilter(); }
+  });
+
+  _inqAll = await getInquiryDataAsync();
+  _soAll  = await getSelloutDataAsync();
+  _masterSalesman = await getMasterDataAsync('salesman');
+  hideLoading();
+  buildFilters();
+  applyFilter();
+});
+
+const INDONESIA_HOLIDAYS = [
+  "2026-01-01", // Tahun Baru Masehi
+  "2026-02-17", // Tahun Baru Imlek
+  "2026-03-20", // Idul Fitri (Perkiraan)
+  "2026-03-21", // Idul Fitri (Perkiraan)
+  "2026-04-03", // Wafat Isa Almasih
+  "2026-05-01", // Hari Buruh
+  "2026-05-14", // Kenaikan Isa Almasih
+  "2026-05-27", // Idul Adha (Perkiraan)
+  "2026-06-01", // Hari Lahir Pancasila
+  "2026-06-16", // Tahun Baru Islam (Perkiraan)
+  "2026-08-17", // Kemerdekaan RI
+  "2026-12-25", // Natal
+];
+
+function getWorkingDays(startD, endD) {
+  let count = 0;
+  let cur = new Date(startD);
+  cur.setHours(12,0,0,0); // Avoid daylight saving bugs
+  const end = new Date(endD);
+  end.setHours(12,0,0,0);
+
+  while (cur <= end) {
+    const isSunday = cur.getDay() === 0;
+    const isoDate = cur.toISOString().split('T')[0];
+    const isHoliday = INDONESIA_HOLIDAYS.includes(isoDate);
+
+    if (!isSunday && !isHoliday) {
+      count++;
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+  return count;
+}
+
+function sumField(data, fieldName) {
+  return data.reduce((sum, r) => sum + parseFloat(r[fieldName] || 0), 0);
+}
+
+function calculateKarton(data) {
+  let total = 0;
+  data.forEach(r => {
+    let v = parseFloat(r['KTN'] || r['KARTON'] || r['CARTON'] || 0);
+    if (!v) {
+      const q = parseFloat(r['QTY'] || r['QTY3 (PCS)'] || r['QTY1 (CAR)'] || 0);
+      const i = parseFloat(r['ISI'] || 1);
+      v = i > 0 ? q / i : 0;
+    }
+    total += v;
+  });
+  return total;
+}
+
+function aggregateByField(data, groupField, valueField) {
+  const map = {};
+  data.forEach(r => {
+    const k = r[groupField] || '?';
+    if (!map[k]) map[k] = 0;
+    map[k] += parseFloat(r[valueField] || 0);
+  });
+  return Object.keys(map).map(k => ({ label: k, value: map[k] })).sort((a,b) => b.value - a.value);
+}
+
+function buildFilters() {
+  const dists=[...new Set([..._inqAll.map(r=>r['BRANCH NAME']),..._soAll.map(r=>r['BRANCH NAME'])].filter(Boolean))].sort();
+  const sd=document.getElementById('f-dist');
+  sd.innerHTML = '<option value="">Semua</option>';
+  dists.forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d.substring(0,30);sd.appendChild(o);});
+  updateDependentFilters();
+}
+
+function updateDependentFilters() {
+  const dist = document.getElementById('f-dist').value;
+  const ss = document.getElementById('f-sales');
+  
+  let inq = _inqAll;
+  let so = _soAll;
+  
+  if(dist) {
+    inq = inq.filter(r=>r['BRANCH NAME']===dist);
+    so = so.filter(r=>r['BRANCH NAME']===dist);
+  }
+
+  const sales = [...new Set([...inq.map(r=>r['SALES NAME']), ...so.map(r=>r['SALES NAME'])].filter(Boolean))].sort();
+  const currSales = ss.value;
+  ss.innerHTML = '<option value="">Semua</option>';
+  sales.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s;ss.appendChild(o);});
+  if (sales.includes(currSales)) ss.value = currSales;
+}
+
+function onFilterChange() {
+  updateDependentFilters();
+  applyFilter();
+}
+
+function applyFilter() {
+  const dist=document.getElementById('f-dist').value;
+  const sale=document.getElementById('f-sales').value;
+  const topN=parseInt(document.getElementById('f-topn').value)||0;
+  const start=document.getElementById('f-start').value, end=document.getElementById('f-end').value;
+  
+  let inq=filterDataByDateRange(_inqAll, start, end);
+  let so=filterDataByDateRange(_soAll, start, end);
+  
+  if(dist){inq=inq.filter(r=>r['BRANCH NAME']===dist);so=so.filter(r=>r['BRANCH NAME']===dist);}
+  if(sale){inq=inq.filter(r=>r['SALES NAME']===sale);so=so.filter(r=>r['SALES NAME']===sale);}
+  
+  document.getElementById('k-inq').textContent=formatRupiahFull(sumField(inq,'GROSS'));
+  document.getElementById('k-so').textContent =formatRupiahFull(sumField(so,'NETT AMOUNT'));
+  document.getElementById('k-ktn').textContent=formatNumber(calculateKarton(so));
+  
+  // Calculate Working Days purely based on Real-world TODAY
+  const now = new Date();
+  const targetYear = start ? new Date(start).getFullYear() : now.getFullYear();
+  const targetMonth = start ? new Date(start).getMonth() : now.getMonth();
+  const firstDay = new Date(targetYear, targetMonth, 1);
+  const lastDay = new Date(targetYear, targetMonth + 1, 0);
+  const totalWorkingDays = getWorkingDays(firstDay, lastDay);
+  
+  let passedWorkingDays = 0;
+  if (now > lastDay) passedWorkingDays = totalWorkingDays;
+  else if (now < firstDay) passedWorkingDays = 0;
+  else passedWorkingDays = getWorkingDays(firstDay, now);
+  
+  const sisaWorkingDays = Math.max(0, totalWorkingDays - passedWorkingDays);
+  
+  // Format Today string
+  const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const todayFormatted = `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+  
+  document.getElementById('t-today-info').innerHTML = `📅 Hari Ini: ${todayFormatted} &nbsp;|&nbsp; HK Berlalu: <span style="color:#f43f5e">${passedWorkingDays}</span> &nbsp;|&nbsp; Sisa: <span style="color:#10b981">${sisaWorkingDays} Hari</span>`;
+
+  const soAgg = aggregateByField(so, 'SALES NAME', 'NETT AMOUNT');
+  const inqAgg = aggregateByField(inq, 'SALES NAME', 'GROSS');
+  
+  const ktnMap={};
+  so.forEach(r=>{
+    const k=r['SALES NAME']||'?';
+    if(!ktnMap[k]) ktnMap[k]=0;
+    let v=parseFloat(r['KTN']||r['KARTON']||r['CARTON']||0);
+    if(!v){const q=parseFloat(r['QTY']||r['QTY3 (PCS)']||r['QTY1 (CAR)']||0),i=parseFloat(r['ISI']||1);v=i>0?q/i:0;}
+    ktnMap[k]+=v;
+  });
+
+  const keys=[...new Set([...inqAgg.map(r=>r.label),...soAgg.map(r=>r.label)])];
+  document.getElementById('k-cnt').textContent=keys.length;
+  
+  const sm=Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  const im=Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  
+  // Map Target from master
+  const targetMap = {};
+  _masterSalesman.forEach(m => {
+     if(m.nama_se) targetMap[m.nama_se.trim().toUpperCase()] = parseFloat(m.target_5pilar || 0);
+  });
+
+  let sumDailyTargets = 0;
+
+  _tblData=keys.map(k => {
+    const sName = k.trim().toUpperCase();
+    const targetBulan = targetMap[sName] || 0;
+    const targetHarian = totalWorkingDays > 0 ? targetBulan / totalWorkingDays : 0;
+    const targetSdHariIni = targetHarian * passedWorkingDays;
+    const realisasi = sm[k] || 0;
+    const gap = realisasi - targetSdHariIni;
+    const pct = targetSdHariIni > 0 ? (realisasi / targetSdHariIni) * 100 : (realisasi > 0 ? 100 : 0);
+    
+    sumDailyTargets += targetHarian;
+
+    return {
+      'Salesman': k,
+      'Target Bulan': targetBulan,
+      'Target Harian': targetHarian,
+      'Target Sd Hari Ini': targetSdHariIni,
+      'Realisasi SO': realisasi,
+      'GAP': gap,
+      'Pencapaian': pct
+    };
+  }).sort((a,b)=>b['Realisasi SO']-a['Realisasi SO']);
+  
+  if(topN>0)_tblData=_tblData.slice(0,topN);
+
+  // BUILD DAILY CHART
+  const dailyData = {};
+  so.forEach(r => {
+    const dKey = findDateColumn(r);
+    if(!dKey) return;
+    let rowTime = parseRawDate(r[dKey]);
+    
+    if(isNaN(rowTime)) return;
+    const dateObj = new Date(rowTime);
+    if(dateObj.getFullYear() === targetYear && dateObj.getMonth() === targetMonth) {
+      const day = dateObj.getDate();
+      if(!dailyData[day]) dailyData[day] = 0;
+      dailyData[day] += parseFloat(r['NETT AMOUNT'] || 0);
+    }
+  });
+
+  const labels = [];
+  const realData = [];
+  const targetData = [];
+  for(let i=1; i<=lastDay.getDate(); i++) {
+    labels.push(i.toString());
+    realData.push(dailyData[i] || 0);
+    // Ignore sunday for target line? Actually, the target is usually flat per working day.
+    const loopDate = new Date(targetYear, targetMonth, i);
+    targetData.push(loopDate.getDay() === 0 ? 0 : sumDailyTargets);
+  }
+
+  const ctx=document.getElementById('chart-daily').getContext('2d');
+  if(_chartDaily) _chartDaily.destroy();
+  _chartDaily = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Realisasi Harian (SO)', data: realData, backgroundColor: '#10b981', order: 2 },
+        { label: 'Target Harian', data: targetData, type: 'line', borderColor: '#f43f5e', backgroundColor: '#f43f5e', borderDash: [5,5], pointRadius: 0, borderWidth: 2, order: 1 }
+      ]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { grid: { display: false } },
+        y: { ticks: { callback: function(val) { return 'Rp ' + (val/1e6).toFixed(0) + ' Jt'; } } }
+      }
+    }
+  });
+
+  renderTable();
+}
+function onSearch(){_searchQ=document.getElementById('s-input').value.toLowerCase();renderTable();}
+function renderTable(){
+  const data=_searchQ?_tblData.filter(r=>r['Salesman'].toLowerCase().includes(_searchQ)):_tblData;
+  let html='<div class="table-wrapper"><table><thead><tr><th>Salesman</th><th>Target Bulan Ini</th><th>Target Harian</th><th>Target S.d Hari Ini</th><th>Realisasi (SO)</th><th>GAP</th><th>%</th></tr></thead><tbody>';
+  data.forEach(r => {
+    const gapColor = r['GAP'] < 0 ? 'color: var(--accent-danger)' : 'color: var(--accent-success)';
+    const pctColor = r['Pencapaian'] < 100 ? 'color: var(--accent-danger)' : 'color: var(--accent-success)';
+    html+=`<tr>
+      <td><strong>${r['Salesman']}</strong></td>
+      <td class="number" style="color:var(--text-muted)">${formatRupiahFull(r['Target Bulan'])}</td>
+      <td class="number" style="color:#a5b4fc">${formatRupiahFull(r['Target Harian'])}</td>
+      <td class="number" style="color:#f43f5e">${formatRupiahFull(r['Target Sd Hari Ini'])}</td>
+      <td class="number" style="font-weight:bold; color:#10b981">${formatRupiahFull(r['Realisasi SO'])}</td>
+      <td class="number" style="${gapColor}; font-weight:bold">${formatRupiahFull(r['GAP'])}</td>
+      <td class="number" style="${pctColor}; font-weight:bold">${formatNumber(r['Pencapaian'])}%</td>
+    </tr>`;
+  });
+  html+='</tbody></table></div>';
+  document.getElementById('table-main').innerHTML=html;
+}
+</script>
+</body>
+</html>

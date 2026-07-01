@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master Customer — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">🏪 Master Data Customer</div>
+          <div class="table-actions">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="search-input" placeholder="Cari customer..." oninput="onSearch()">
+            </div>
+            <select class="filter-select" id="filter-dist" onchange="onFilter()">
+              <option value="">Semua Distributor</option>
+            </select>
+            <select class="filter-select" id="filter-type" onchange="onFilter()">
+              <option value="">Semua Tipe</option>
+            </select>
+            <button class="btn btn-add" onclick="openAdd()">➕ Tambah</button>
+            <button class="btn btn-info" onclick="exportTableToExcel(getData(), 'master_customer')">⬇️ Excel</button>
+          </div>
+        </div>
+        <div id="table-container"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="form-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">Tambah Customer</div>
+      <button class="modal-close" onclick="closeModal('form-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Kode Distributor <span style="color:var(--accent-danger)">*</span></label>
+          <input type="text" class="form-control" id="f-kd_dist" placeholder="Contoh: DAMNA001">
+        </div>
+        <div class="form-group">
+          <label>Kode Customer <span style="color:var(--accent-danger)">*</span></label>
+          <input type="text" class="form-control" id="f-customer_code" placeholder="Contoh: CAMNA00001">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Nama Customer <span style="color:var(--accent-danger)">*</span></label>
+        <input type="text" class="form-control" id="f-customer_name" placeholder="Nama toko/customer">
+      </div>
+      <div class="form-group">
+        <label>Alamat</label>
+        <input type="text" class="form-control" id="f-alamat" placeholder="Alamat customer">
+      </div>
+      <div class="form-group">
+        <label>Tipe Outlet</label>
+        <input type="text" class="form-control" id="f-type_outlet" placeholder="Contoh: GT04">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('form-modal')">Batal</button>
+      <button class="btn btn-add" onclick="saveRecord()">💾 Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  const SHEET = 'customer';
+  const FIELDS_KEY = ['kd_dist (brandch code)', 'customer_code (cust code)', 'customer_name', 'alamat', 'type_outlet'];
+  // Map to form IDs
+  const FORM_MAP = {
+    'kd_dist (brandch code)': 'f-kd_dist',
+    'customer_code (cust code)': 'f-customer_code',
+    'customer_name': 'f-customer_name',
+    'alamat': 'f-alamat',
+    'type_outlet': 'f-type_outlet'
+  };
+  let _allData = [], editIndex = -1, currentPage = 1, searchQuery = '', filterDist = '', filterType = '';
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    renderLayout('master-customer', 'Master Customer');
+    showLoading('Memuat master data...');
+    _allData = await getMasterDataAsync(SHEET);
+    hideLoading();
+    populateFilters();
+    renderTable();
+  });
+
+  function getData() { return _allData; }
+
+  function populateFilters() {
+    const data = getData();
+    const dists = [...new Set(data.map(r => r['kd_dist (brandch code)']).filter(Boolean))].sort();
+    const types = [...new Set(data.map(r => r.type_outlet).filter(Boolean))].sort();
+    const selDist = document.getElementById('filter-dist');
+    const selType = document.getElementById('filter-type');
+    dists.slice(0,50).forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; selDist.appendChild(o); });
+    types.forEach(t => { const o = document.createElement('option'); o.value = t; o.textContent = t; selType.appendChild(o); });
+  }
+
+  function getFiltered() {
+    let data = getData();
+    if (filterDist) data = data.filter(r => r['kd_dist (brandch code)'] === filterDist);
+    if (filterType) data = data.filter(r => r.type_outlet === filterType);
+    if (searchQuery) data = filterData(data, searchQuery, FIELDS_KEY);
+    return data;
+  }
+
+  function renderTable() {
+    buildTable('table-container', getFiltered(), [
+      { label: '#', key: null, render: (v,r,i) => i+1 },
+      { label: 'Kode Dist', key: 'kd_dist (brandch code)', render: v => `<span class="badge badge-blue">${v||''}</span>` },
+      { label: 'Kode Customer', key: 'customer_code (cust code)', render: v => `<code style="color:#a5b4fc;font-size:12px">${v||''}</code>` },
+      { label: 'Nama Customer', key: 'customer_name' },
+      { label: 'Alamat', key: 'alamat', render: v => `<span style="font-size:12px;color:var(--text-muted)">${v||''}</span>` },
+      { label: 'Tipe Outlet', key: 'type_outlet', render: v => v ? `<span class="badge badge-amber">${v}</span>` : '' },
+    ], { edit: 'openEdit', delete: 'deleteRecord', page: 'changePage' }, currentPage);
+  }
+
+  function onSearch() { searchQuery = document.getElementById('search-input').value; currentPage = 1; renderTable(); }
+  function onFilter() { filterDist = document.getElementById('filter-dist').value; filterType = document.getElementById('filter-type').value; currentPage = 1; renderTable(); }
+  function changePage(p) { currentPage = p; renderTable(); }
+
+  function openAdd() {
+    editIndex = -1;
+    document.getElementById('modal-title').textContent = 'Tambah Customer';
+    ['f-kd_dist','f-customer_code','f-customer_name','f-alamat','f-type_outlet'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+    openModal('form-modal');
+  }
+
+  function openEdit(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const all = getData();
+    editIndex = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    document.getElementById('modal-title').textContent = 'Edit Customer';
+    document.getElementById('f-kd_dist').value = realRow['kd_dist (brandch code)'] || '';
+    document.getElementById('f-customer_code').value = realRow['customer_code (cust code)'] || '';
+    document.getElementById('f-customer_name').value = realRow.customer_name || '';
+    document.getElementById('f-alamat').value = realRow.alamat || '';
+    document.getElementById('f-type_outlet').value = realRow.type_outlet || '';
+    openModal('form-modal');
+  }
+
+  async function saveRecord() {
+    const kd = document.getElementById('f-kd_dist').value.trim();
+    const code = document.getElementById('f-customer_code').value.trim();
+    const nama = document.getElementById('f-customer_name').value.trim();
+    if (!kd || !code || !nama) { showToast('Kode Dist, Kode Customer, dan Nama wajib diisi!', 'warning'); return; }
+    const record = {
+      'kd_dist (brandch code)': kd,
+      'customer_code (cust code)': code,
+      customer_name: nama,
+      alamat: document.getElementById('f-alamat').value.trim(),
+      type_outlet: document.getElementById('f-type_outlet').value.trim()
+    };
+    if (editIndex === -1) { await addMasterRecord(SHEET, record); _allData = await getMasterDataAsync(SHEET); showToast('Customer ditambahkan!', 'success'); }
+    else { await editMasterRecord(SHEET, editIndex, record); _allData = await getMasterDataAsync(SHEET); showToast('Customer diperbarui!', 'success'); }
+    closeModal('form-modal');
+    renderTable();
+  }
+
+  async function deleteRecord(idx) {
+    const filtered = getFiltered();
+    const realRow = filtered[idx];
+    const all = getData();
+    const realIdx = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    const ok = await showConfirm(`Hapus customer "${realRow.customer_name}"?`);
+    if (!ok) return;
+    await deleteMasterRecord(SHEET, realIdx); _allData = await getMasterDataAsync(SHEET);
+    showToast('Customer dihapus!', 'success');
+    renderTable();
+  }
+</script>
+</body>
+</html>

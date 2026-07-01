@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://npmcdn.com/flatpickr/dist/l10n/id.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <!-- Filter Section -->
+      <div class="filter-card" style="background:#fff;padding:16px 20px;border-radius:12px;box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);margin-bottom:20px;display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;border:1px solid #e2e8f0">
+        <div>
+          <label style="display:block;font-size:12px;font-weight:600;color:#64748b;margin-bottom:6px">Dari Tanggal</label>
+          <input type="text" class="flatpickr-input" id="filter-start" class="form-control" style="width:140px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px">
+        </div>
+        <div>
+          <label style="display:block;font-size:12px;font-weight:600;color:#64748b;margin-bottom:6px">Sampai Tanggal</label>
+          <input type="text" class="flatpickr-input" id="filter-end" class="form-control" style="width:140px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px">
+        </div>
+        <div>
+          <label style="display:block;font-size:12px;font-weight:600;color:#64748b;margin-bottom:6px">Filter ASM</label>
+          <select id="filter-asm" class="form-control" style="width:160px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px" onchange="onAsmChange()">
+            <option value="">Semua ASM</option>
+          </select>
+        </div>
+        <div>
+          <label style="display:block;font-size:12px;font-weight:600;color:#64748b;margin-bottom:6px">Filter SPV</label>
+          <select id="filter-spv" class="form-control" style="width:160px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px">
+            <option value="">Semua SPV</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" onclick="loadDashboardData()" style="padding:9px 20px;border-radius:8px">🔍 Terapkan</button>
+        <button class="btn btn-secondary" onclick="resetFilter()" style="padding:9px 20px;border-radius:8px">Reset</button>
+        <div style="margin-left:auto;font-size:12px;color:#94a3b8" id="filter-info"></div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card purple">
+          <div class="kpi-header"><div class="kpi-icon">📈</div><span class="kpi-label">Inquiry (Penawaran)</span></div>
+          <div class="kpi-value" id="kpi-inquiry">—</div>
+          <div class="kpi-sub" id="kpi-inquiry-sub">Belum ada data</div>
+        </div>
+        <div class="kpi-card green">
+          <div class="kpi-header"><div class="kpi-icon">💰</div><span class="kpi-label">Sell Out (Kinerja Real)</span></div>
+          <div class="kpi-value" id="kpi-sellout">—</div>
+          <div class="kpi-sub" id="kpi-sellout-sub">Belum ada data</div>
+        </div>
+        <div class="kpi-card amber">
+          <div class="kpi-header"><div class="kpi-icon">📦</div><span class="kpi-label">Total Karton</span></div>
+          <div class="kpi-value" id="kpi-karton">—</div>
+          <div class="kpi-sub" id="kpi-karton-sub">Dari Sell Out</div>
+        </div>
+        <div class="kpi-card blue">
+          <div class="kpi-header"><div class="kpi-icon">👨‍💼</div><span class="kpi-label">Salesman Aktif</span></div>
+          <div class="kpi-value" id="kpi-salesman">—</div>
+          <div class="kpi-sub">Unique dalam data</div>
+        </div>
+        <div class="kpi-card cyan">
+          <div class="kpi-header"><div class="kpi-icon">🏭</div><span class="kpi-label">Distributor</span></div>
+          <div class="kpi-value" id="kpi-distributor">—</div>
+          <div class="kpi-sub">Aktif dalam data</div>
+        </div>
+      </div>
+
+      <!-- No data notice -->
+      <div id="no-data-notice" style="display:none;margin-bottom:20px">
+        <div style="background:#fffbeb;border:1.5px dashed #f59e0b;border-radius:12px;padding:28px;text-align:center">
+          <div style="font-size:42px;margin-bottom:12px">📭</div>
+          <h3 style="margin-bottom:6px;color:#92400e;font-size:16px">Belum Ada Data Monitoring</h3>
+          <p style="color:#b45309;font-size:13px;margin-bottom:16px">Import data Inquiry dan/atau Sell Out untuk mulai melihat dashboard</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+            <a href="import_inquiry.html" class="btn btn-add">📥 Import Inquiry</a>
+            <a href="import_sellout.html" class="btn btn-success">📥 Import Sell Out</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts Row 1 -->
+      <div class="chart-grid" id="charts-section">
+        <div class="chart-card col-8">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title">📊 Inquiry vs Sell Out (Penawaran vs Realisasi)</div>
+              <div class="chart-subtitle">Gross Inquiry & Nett Sell Out per Entitas/Cabang</div>
+            </div>
+            <div class="chart-actions">
+              <button class="chart-btn active" id="btn-dist" onclick="switchDistChart('dist')">Distributor</button>
+              <button class="chart-btn" id="btn-entity" onclick="switchDistChart('entity')">Entity</button>
+            </div>
+          </div>
+          <div class="chart-container" style="height:300px"><canvas id="chart-dist"></canvas></div>
+        </div>
+        <div class="chart-card col-4">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title">🥧 Kinerja Real per Produk (Sell Out)</div>
+              <div class="chart-subtitle">Top 7 by Nett Amount</div>
+            </div>
+          </div>
+          <div class="chart-container" style="height:300px"><canvas id="chart-produk-pie"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Charts Row 2: Top 10 Salesman Combined -->
+      <div class="chart-grid">
+        <div class="chart-card col-12">
+          <div class="chart-header">
+            <div class="chart-title">👨‍💼 Top 10 Salesman — Inquiry vs Sell Out (Ranked by Sell Out)</div>
+          </div>
+          <div class="chart-container" style="height:350px"><canvas id="chart-sales-combined"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Charts Row 3 -->
+      <div class="chart-grid">
+        <div class="chart-card col-12">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title">📦 Top Produk — Kinerja Real (Sell Out)</div>
+            </div>
+            <div class="chart-actions">
+              <button class="chart-btn" onclick="exportTableToExcel(_topProdData,'top_produk_sellout')">⬇️ Excel</button>
+              <button class="chart-btn" onclick="exportToPDF('Top Produk Sell Out')">🖨️ PDF</button>
+            </div>
+          </div>
+          <div class="chart-container" style="height:240px"><canvas id="chart-produk-bar"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Summary Tables -->
+      <div class="chart-grid">
+        <div class="chart-card col-6">
+          <div class="chart-header">
+            <div class="chart-title">📋 Summary per Distributor (Ranked by Sell Out)</div>
+            <button class="chart-btn" onclick="exportTableToExcel(_distSummary,'summary_distributor')">⬇️ Excel</button>
+          </div>
+          <div id="tbl-dist"></div>
+        </div>
+        <div class="chart-card col-6">
+          <div class="chart-header">
+            <div class="chart-title">🏆 Top 10 Salesman (Ranked by Sell Out)</div>
+            <button class="chart-btn" onclick="exportTableToExcel(_salesSummary,'summary_salesman')">⬇️ Excel</button>
+          </div>
+          <div id="tbl-sales"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+let _dashboardData = null;
+let _chartDist, _chartPie, _chartSalesCombined, _chartProdBar;
+let _distMode = 'dist';
+let _distSummary = [], _salesSummary = [], _topProdData = [];
+let _filterOptions = { asms: [], spvs: [] };
+
+document.addEventListener('DOMContentLoaded', async () => {
+  renderLayout('dashboard', 'Dashboard Monitoring');
+  await loadFilterOptions();
+  await loadDashboardData();
+});
+
+async function loadFilterOptions() {
+  try {
+    _filterOptions = await getDashboardFilters();
+    const asmSel = document.getElementById('filter-asm');
+    _filterOptions.asms.forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a.name; opt.textContent = a.name;
+      asmSel.appendChild(opt);
+    });
+  } catch(e) { console.error('Gagal memuat opsi filter', e); }
+}
+
+function onAsmChange() {
+  const asmVal = document.getElementById('filter-asm').value;
+  const spvSel = document.getElementById('filter-spv');
+  spvSel.innerHTML = '<option value="">Semua SPV</option>';
+  if (asmVal) {
+    const asmObj = _filterOptions.asms.find(a => a.name === asmVal);
+    if (asmObj && asmObj.spvs) {
+      asmObj.spvs.forEach(spv => {
+        const opt = document.createElement('option');
+        opt.value = spv; opt.textContent = spv;
+        spvSel.appendChild(opt);
+      });
+    }
+  }
+}
+
+async function loadDashboardData() {
+  showLoading('Memuat data dari server...');
+  try {
+    const start = document.getElementById('filter-start').value;
+    const end = document.getElementById('filter-end').value;
+    const asm = document.getElementById('filter-asm').value;
+    const spv = document.getElementById('filter-spv').value;
+
+    _dashboardData = await getDashboardAggregates({ start, end, asm, spv });
+
+    if (_dashboardData.inquiryCount === 0 && _dashboardData.selloutCount === 0) {
+      document.getElementById('no-data-notice').style.display = 'block';
+      document.getElementById('charts-section').style.display = 'none';
+      setKpiEmpty();
+    } else {
+      document.getElementById('no-data-notice').style.display = 'none';
+      document.getElementById('charts-section').style.display = 'flex';
+      
+      let filterText = `Menampilkan <strong>${formatNumber(_dashboardData.inquiryCount)}</strong> Inq & <strong>${formatNumber(_dashboardData.selloutCount)}</strong> Sellout`;
+      if (asm) filterText += ` | ASM: ${asm}`;
+      if (spv) filterText += ` | SPV: ${spv}`;
+      document.getElementById('filter-info').innerHTML = filterText;
+
+      renderAll();
+    }
+  } catch (err) {
+    showToast('Gagal memuat data: ' + err.message, 'danger');
+  } finally {
+    hideLoading();
+  }
+}
+
+function resetFilter() {
+  document.getElementById('filter-start').value = '';
+  document.getElementById('filter-end').value = '';
+  document.getElementById('filter-asm').value = '';
+  document.getElementById('filter-spv').innerHTML = '<option value="">Semua SPV</option>';
+  loadDashboardData();
+}
+
+function setKpiEmpty() {
+  ['kpi-inquiry','kpi-sellout','kpi-karton','kpi-salesman','kpi-distributor'].forEach(id => {
+    document.getElementById(id).textContent = '0';
+  });
+}
+
+function renderAll() {
+  updateKPIs();
+  renderDistChart(_distMode);
+  renderProdukPie();
+  renderSalesCombinedChart();
+  renderProdukBar();
+  renderDistTable();
+  renderSalesTable();
+}
+
+function updateKPIs() {
+  const kpi = _dashboardData.kpi;
+  document.getElementById('kpi-inquiry').textContent    = formatRupiahFull(kpi.inquiryTotal);
+  document.getElementById('kpi-inquiry-sub').textContent= formatNumber(_dashboardData.inquiryCount) + ' baris data';
+  document.getElementById('kpi-sellout').textContent    = formatRupiahFull(kpi.selloutTotal);
+  document.getElementById('kpi-sellout-sub').textContent= formatNumber(_dashboardData.selloutCount) + ' baris data';
+  document.getElementById('kpi-karton').textContent     = formatNumber(kpi.kartonTotal);
+  document.getElementById('kpi-salesman').textContent   = kpi.salesmanCount;
+  document.getElementById('kpi-distributor').textContent= kpi.distributorCount;
+}
+
+function renderDistChart(mode) {
+  _distMode = mode;
+  const inqAgg = _dashboardData.aggregates[mode].inq;
+  const soAgg  = _dashboardData.aggregates[mode].so;
+  
+  // Sort by Sell Out
+  const soMap  = Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  const inqMap = Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  
+  const keys = [...new Set([...soAgg.map(r=>r.label), ...inqAgg.map(r=>r.label)])]
+    .sort((a,b) => (soMap[b]||0) - (soMap[a]||0))
+    .slice(0, 15);
+
+  const ctx = document.getElementById('chart-dist').getContext('2d');
+  if (_chartDist) _chartDist.destroy();
+  _chartDist = new Chart(ctx, {
+    type:'bar',
+    data:{
+      labels: keys.map(k=>k.length>22?k.substring(0,20)+'…':k),
+      datasets:[
+        {label:'Inquiry (Gross)',  data:keys.map(k=>inqMap[k]||0), backgroundColor:'rgba(99,102,241,0.8)',  borderRadius:4},
+        {label:'Sell Out (Nett)', data:keys.map(k=>soMap[k]||0),  backgroundColor:'rgba(16,185,129,0.8)', borderRadius:4},
+      ]
+    },
+    options:{...CHART_DEFAULTS, scales:{x:{...CHART_DEFAULTS.scales.x,ticks:{...CHART_DEFAULTS.scales.x.ticks,maxRotation:35}},y:{...CHART_DEFAULTS.scales.y}}}
+  });
+}
+
+function switchDistChart(mode) {
+  document.getElementById('btn-dist').classList.toggle('active',   mode==='dist');
+  document.getElementById('btn-entity').classList.toggle('active', mode==='entity');
+  renderDistChart(mode);
+}
+
+function renderProdukPie() {
+  const agg = _dashboardData.aggregates.produkSo.slice(0,7);
+  const ctx = document.getElementById('chart-produk-pie').getContext('2d');
+  if (_chartPie) _chartPie.destroy();
+  _chartPie = new Chart(ctx,{
+    type:'doughnut',
+    data:{
+      labels: agg.map(r=>r.label.length>20?r.label.substring(0,18)+'…':r.label),
+      datasets:[{data:agg.map(r=>r.value),backgroundColor:CHART_COLORS.mixed,borderColor:'#fff',borderWidth:2,hoverOffset:5}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#475569',font:{size:10},usePointStyle:true,padding:8}},tooltip:{...CHART_DEFAULTS.plugins.tooltip}},cutout:'55%'}
+  });
+}
+
+function renderSalesCombinedChart() {
+  const inqAgg = _dashboardData.aggregates.salesInq;
+  const soAgg  = _dashboardData.aggregates.salesSo;
+  
+  // RANK BY SELL OUT
+  const soMap  = Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  const inqMap = Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  
+  const keys = [...new Set([...soAgg.map(r=>r.label), ...inqAgg.map(r=>r.label)])]
+    .sort((a,b) => (soMap[b]||0) - (soMap[a]||0))
+    .slice(0, 10);
+
+  const ctx = document.getElementById('chart-sales-combined').getContext('2d');
+  if (_chartSalesCombined) _chartSalesCombined.destroy();
+  _chartSalesCombined = new Chart(ctx,{
+    type:'bar',
+    data:{
+      labels: keys.map(k=>k.length>22?k.substring(0,20)+'…':k),
+      datasets:[
+        {label:'Inquiry (Gross)',  data:keys.map(k=>inqMap[k]||0), backgroundColor:'rgba(99,102,241,0.8)',  borderRadius:4},
+        {label:'Sell Out (Nett)', data:keys.map(k=>soMap[k]||0),  backgroundColor:'rgba(16,185,129,0.8)', borderRadius:4},
+      ]
+    },
+    options:{...CHART_DEFAULTS, scales:{x:{...CHART_DEFAULTS.scales.x},y:{...CHART_DEFAULTS.scales.y}}}
+  });
+}
+
+function renderProdukBar() {
+  const agg = _dashboardData.aggregates.produkSo.slice(0,15);
+  _topProdData = agg.map(r=>({'Produk':r.label,'Nett Amount':r.value,'Transaksi':r.count}));
+  const ctx = document.getElementById('chart-produk-bar').getContext('2d');
+  if (_chartProdBar) _chartProdBar.destroy();
+  _chartProdBar = new Chart(ctx,{
+    type:'bar',
+    data:{
+      labels:agg.map(r=>r.label.length>22?r.label.substring(0,20)+'…':r.label),
+      datasets:[{label:'Nett Amount',data:agg.map(r=>r.value),backgroundColor:CHART_COLORS.mixed.map(c=>c+'cc'),borderRadius:4}]
+    },
+    options:{...CHART_DEFAULTS,scales:{x:{...CHART_DEFAULTS.scales.x,ticks:{...CHART_DEFAULTS.scales.x.ticks,maxRotation:40}},y:{...CHART_DEFAULTS.scales.y}}}
+  });
+}
+
+function renderDistTable() {
+  const inqAgg = _dashboardData.aggregates.dist.inq;
+  const soAgg  = _dashboardData.aggregates.dist.so;
+  
+  const soMap  = Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  const inqMap = Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  
+  // Rank by Sellout
+  const keys = [...new Set([...soAgg.map(r=>r.label), ...inqAgg.map(r=>r.label)])]
+    .sort((a,b) => (soMap[b]||0) - (soMap[a]||0))
+    .slice(0, 10);
+    
+  _distSummary = keys.map(k=>({'Distributor':k,'Gross Inquiry':inqMap[k]||0,'Nett Sell Out':soMap[k]||0}));
+  
+  let html='<div class="table-wrapper"><table><thead><tr><th>Distributor</th><th>Gross Inquiry</th><th>Nett Sell Out</th></tr></thead><tbody>';
+  _distSummary.forEach(r=>{html+=`<tr><td>${r['Distributor']}</td><td class="number">${formatRupiah(r['Gross Inquiry'])}</td><td class="number" style="font-weight:600;color:#10b981">${formatRupiah(r['Nett Sell Out'])}</td></tr>`;});
+  html+='</tbody></table></div>';
+  document.getElementById('tbl-dist').innerHTML=html;
+}
+
+function renderSalesTable() {
+  const inqAgg = _dashboardData.aggregates.salesInq;
+  const soAgg  = _dashboardData.aggregates.salesSo;
+  
+  const soMap  = Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  const inqMap = Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  
+  // Rank by Sellout
+  const keys = [...new Set([...soAgg.map(r=>r.label), ...inqAgg.map(r=>r.label)])]
+    .sort((a,b) => (soMap[b]||0) - (soMap[a]||0))
+    .slice(0, 10);
+    
+  _salesSummary = keys.map((k,i)=>({'Rank':i+1,'Salesman':k,'Gross Inquiry':inqMap[k]||0,'Nett Sell Out':soMap[k]||0}));
+  
+  const medals=['🥇','🥈','🥉'];
+  let html='<div class="table-wrapper"><table><thead><tr><th>#</th><th>Salesman</th><th>Gross Inquiry</th><th>Nett Sell Out</th></tr></thead><tbody>';
+  _salesSummary.forEach((r,i)=>{html+=`<tr><td>${medals[i]||r['Rank']}</td><td>${r['Salesman']}</td><td class="number">${formatRupiah(r['Gross Inquiry'])}</td><td class="number" style="font-weight:600;color:#10b981">${formatRupiah(r['Nett Sell Out'])}</td></tr>`;});
+  html+='</tbody></table></div>';
+  document.getElementById('tbl-sales').innerHTML=html;
+}
+</script>
+</body>
+</html>
+

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master Distributor — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">🏭 Master Data Distributor</div>
+          <div class="table-actions">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="search-input" placeholder="Cari distributor..." oninput="onSearch()">
+            </div>
+            <button class="btn btn-add" onclick="openAdd()">➕ Tambah</button>
+            <button class="btn btn-info" onclick="exportTableToExcel(getData(), 'master_distributor')">⬇️ Excel</button>
+          </div>
+        </div>
+        <div id="table-container"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="form-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">Tambah Distributor</div>
+      <button class="modal-close" onclick="closeModal('form-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Kode Distributor <span style="color:var(--accent-danger)">*</span></label>
+        <input type="text" class="form-control" id="f-kd_dist" placeholder="Contoh: DABTA001">
+      </div>
+      <div class="form-group">
+        <label>Nama Distributor <span style="color:var(--accent-danger)">*</span></label>
+        <input type="text" class="form-control" id="f-nama_distributor" placeholder="Nama lengkap distributor">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Area</label>
+          <input type="text" class="form-control" id="f-area" placeholder="Contoh: SUMSEL">
+        </div>
+        <div class="form-group">
+          <label>Depo</label>
+          <input type="text" class="form-control" id="f-depo" placeholder="Contoh: BATURAJA">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('form-modal')">Batal</button>
+      <button class="btn btn-add" onclick="saveRecord()">💾 Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  const SHEET = 'distributor';
+  const FIELDS = ['kd_dist','nama_distributor','area','depo'];
+  let _allData = [], editIndex = -1, currentPage = 1, searchQuery = '';
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    renderLayout('master-distributor', 'Master Distributor');
+    showLoading('Memuat master data...');
+    _allData = await getMasterDataAsync(SHEET);
+    hideLoading();
+    renderTable();
+  });
+
+  function getData() { return _allData; }
+
+  function renderTable() {
+    const all = getData();
+    const filtered = filterData(all, searchQuery, FIELDS);
+    buildTable('table-container', filtered, [
+      { label: '#', key: null, render: (v,r,i) => i+1 },
+      { label: 'Kode Dist', key: 'kd_dist' },
+      { label: 'Nama Distributor', key: 'nama_distributor' },
+      { label: 'Area', key: 'area', render: v => v ? `<span class="badge badge-blue">${v}</span>` : '' },
+      { label: 'Depo', key: 'depo' },
+    ], { edit: 'openEdit', delete: 'deleteRecord', page: 'changePage' }, currentPage);
+  }
+
+  function onSearch() { searchQuery = document.getElementById('search-input').value; currentPage = 1; renderTable(); }
+  function changePage(p) { currentPage = p; renderTable(); }
+
+  function openAdd() {
+    editIndex = -1;
+    document.getElementById('modal-title').textContent = 'Tambah Distributor';
+    FIELDS.forEach(f => { const el = document.getElementById('f-' + f); if(el) el.value = ''; });
+    openModal('form-modal');
+  }
+
+  function openEdit(idx) {
+    editIndex = idx;
+    const data = getData();
+    const row = filterData(data, searchQuery, FIELDS)[idx] || data[idx];
+    // Find real index
+    const all = getData();
+    const filtered = filterData(all, searchQuery, FIELDS);
+    const realRow = filtered[idx];
+    editIndex = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+
+    document.getElementById('modal-title').textContent = 'Edit Distributor';
+    FIELDS.forEach(f => { const el = document.getElementById('f-' + f); if(el) el.value = realRow[f] || ''; });
+    openModal('form-modal');
+  }
+
+  async function saveRecord() {
+    const kd = document.getElementById('f-kd_dist').value.trim();
+    const nama = document.getElementById('f-nama_distributor').value.trim();
+    if (!kd || !nama) { showToast('Kode dan Nama wajib diisi!', 'warning'); return; }
+    const record = {};
+    FIELDS.forEach(f => { record[f] = document.getElementById('f-' + f).value.trim(); });
+
+    if (editIndex === -1) {
+      await addMasterRecord(SHEET, record); _allData = await getMasterDataAsync(SHEET);
+      showToast('Distributor berhasil ditambahkan!', 'success');
+    } else {
+      await editMasterRecord(SHEET, editIndex, record); _allData = await getMasterDataAsync(SHEET);
+      showToast('Distributor berhasil diperbarui!', 'success');
+    }
+    closeModal('form-modal');
+    renderTable();
+  }
+
+  async function deleteRecord(idx) {
+    const all = getData();
+    const filtered = filterData(all, searchQuery, FIELDS);
+    const realRow = filtered[idx];
+    const realIdx = all.findIndex(r => JSON.stringify(r) === JSON.stringify(realRow));
+    const ok = await showConfirm(`Hapus distributor "${realRow.nama_distributor}"?`);
+    if (!ok) return;
+    await deleteMasterRecord(SHEET, realIdx); _allData = await getMasterDataAsync(SHEET);
+    showToast('Distributor berhasil dihapus!', 'success');
+    renderTable();
+  }
+</script>
+</body>
+</html>

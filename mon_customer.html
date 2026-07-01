@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoring per Customer — Monitoring System</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://npmcdn.com/flatpickr/dist/l10n/id.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content" id="main-content">
+    <div class="topbar" id="topbar"></div>
+    <div class="page-content">
+
+      <div class="filter-bar">
+        <div class="filter-group"><span class="filter-label">Distributor:</span><select class="filter-select" id="f-dist" onchange="applyFilter()"><option value="">Semua</option></select></div>
+        <div class="filter-group"><span class="filter-label">Salesman:</span><select class="filter-select" id="f-sales" onchange="applyFilter()"><option value="">Semua</option></select></div>
+        <div class="filter-group"><span class="filter-label">Top N:</span>
+          <select class="filter-select" id="f-topn" onchange="applyFilter()">
+            <option value="20">Top 20</option><option value="50">Top 50</option>
+            <option value="100">Top 100</option><option value="0">Semua</option>
+          </select>
+        </div>
+        <div class="filter-group"><span class="filter-label">Dari:</span><input type="text" class="flatpickr-input" class="filter-select" id="f-start" onchange="applyFilter()" style="padding:6px;width:130px"></div>
+        <div class="filter-group"><span class="filter-label">Sampai:</span><input type="text" class="flatpickr-input" class="filter-select" id="f-end" onchange="applyFilter()" style="padding:6px;width:130px"></div>
+        <button class="btn btn-add btn-sm" onclick="exportTableToExcel(_tblData,'mon_customer')">⬇️ Excel</button>
+        <button class="btn btn-info btn-sm" onclick="exportToPDF('Monitoring per Customer')">🖨️ PDF</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card purple"><div class="kpi-header"><div class="kpi-icon">📈</div><span class="kpi-label">Inquiry (Penawaran)</span></div><div class="kpi-value" id="k-inq">—</div><div class="kpi-sub">Gross Amount</div></div>
+        <div class="kpi-card green"><div class="kpi-header"><div class="kpi-icon">💰</div><span class="kpi-label">Sell Out (Kinerja Real)</span></div><div class="kpi-value" id="k-so">—</div><div class="kpi-sub">Nett Amount</div></div>
+        <div class="kpi-card amber"><div class="kpi-header"><div class="kpi-icon">📦</div><span class="kpi-label">Total Karton</span></div><div class="kpi-value" id="k-ktn">—</div><div class="kpi-sub">Dari Kinerja Real</div></div>
+        <div class="kpi-card blue"><div class="kpi-header"><div class="kpi-icon">🏪</div><span class="kpi-label">Customer Aktif</span></div><div class="kpi-value" id="k-cnt">—</div><div class="kpi-sub">Dalam Filter</div></div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="chart-card col-12">
+          <div class="chart-header"><div><div class="chart-title">🏪 Top Customer — Kinerja Real (Sell Out)</div><div class="chart-subtitle">Top Customer berdasarkan Kinerja Real (Nett Amount)</div></div></div>
+          <div class="chart-container" style="height:280px"><canvas id="chart-inq"></canvas></div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-header">
+          <div class="table-title">📋 Detail per Customer</div>
+          <div class="search-box"><span class="search-icon">🔍</span><input type="text" id="s-input" placeholder="Cari customer..." oninput="onSearch()"></div>
+        </div>
+        <div id="table-main"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toast-container"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+let _inqAll=[], _soAll=[], _chartI, _tblData=[], _allTbl=[], _searchQ='';
+document.addEventListener('DOMContentLoaded', async () => {
+  renderLayout('mon-customer','Monitoring per Customer');
+  showLoading('Memuat data...');
+  _inqAll = await getInquiryDataAsync();
+  _soAll  = await getSelloutDataAsync();
+  hideLoading();
+  buildFilters();
+  applyFilter();
+});
+function buildFilters() {
+  const dists=[...new Set([..._inqAll.map(r=>r['BRANCH NAME']),..._soAll.map(r=>r['BRANCH NAME'])].filter(Boolean))].sort();
+  const sales=[...new Set([..._inqAll.map(r=>r['SALES NAME']),..._soAll.map(r=>r['SALES NAME'])].filter(Boolean))].sort();
+  const sd=document.getElementById('f-dist'), ss=document.getElementById('f-sales');
+  dists.forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d.substring(0,30);sd.appendChild(o);});
+  sales.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s;ss.appendChild(o);});
+}
+function applyFilter() {
+  const dist=document.getElementById('f-dist').value, sale=document.getElementById('f-sales').value, topN=parseInt(document.getElementById('f-topn').value)||0;
+  const start=document.getElementById('f-start').value, end=document.getElementById('f-end').value;
+  
+  let inq=filterDataByDateRange(_inqAll, start, end);
+  let so=filterDataByDateRange(_soAll, start, end);
+  
+  if(dist){inq=inq.filter(r=>r['BRANCH NAME']===dist);so=so.filter(r=>r['BRANCH NAME']===dist);}
+  if(sale){inq=inq.filter(r=>r['SALES NAME']===sale);so=so.filter(r=>r['SALES NAME']===sale);}
+  document.getElementById('k-inq').textContent=formatRupiah(sumField(inq,'GROSS'));
+  document.getElementById('k-so').textContent =formatRupiah(sumField(so,'NETT AMOUNT'));
+  document.getElementById('k-ktn').textContent=formatNumber(calculateKarton(so));
+  const inqAgg=aggregateByField(inq,'CUST NAME','GROSS');
+  const soAgg =aggregateByField(so, 'CUST NAME','NETT AMOUNT');
+  const ktnMap={};
+  so.forEach(r=>{const k=r['CUST NAME']||'?';if(!ktnMap[k])ktnMap[k]=0;let v=parseFloat(r['KTN']||r['KARTON']||r['CARTON']||0);if(!v){const q=parseFloat(r['QTY']||r['QTY3 (PCS)']||r['QTY1 (CAR)']||0),i=parseFloat(r['ISI']||1);v=i>0?q/i:0;}ktnMap[k]+=v;});
+  const keys=[...new Set([...inqAgg.map(r=>r.label),...soAgg.map(r=>r.label)])];
+  document.getElementById('k-cnt').textContent=keys.length;
+  const im=Object.fromEntries(inqAgg.map(r=>[r.label,r.value]));
+  const sm=Object.fromEntries(soAgg.map(r=>[r.label,r.value]));
+  _allTbl=keys.map(k=>({'Customer':k,'Gross Inquiry':im[k]||0,'Nett Sell Out':sm[k]||0,'Karton':Math.round(ktnMap[k]||0)})).sort((a,b)=>b['Nett Sell Out']-a['Nett Sell Out']);
+  _tblData=topN>0?_allTbl.slice(0,topN):_allTbl;
+  const disp=_allTbl.slice(0,15);
+  const ctx=document.getElementById('chart-inq').getContext('2d');
+  if(_chartI)_chartI.destroy();
+  _chartI=new Chart(ctx,{type:'bar',data:{labels:disp.map(r=>r['Customer'].length>22?r['Customer'].substring(0,20)+'…':r['Customer']),datasets:[{label:'Nett Sell Out',data:disp.map(r=>r['Nett Sell Out']),backgroundColor:CHART_COLORS.mixed.map(c=>c+'cc'),borderRadius:4}]},options:{...CHART_DEFAULTS,scales:{x:{...CHART_DEFAULTS.scales.x,ticks:{...CHART_DEFAULTS.scales.x.ticks,maxRotation:40}},y:{...CHART_DEFAULTS.scales.y}}}});
+  renderTable();
+}
+function onSearch(){_searchQ=document.getElementById('s-input').value.toLowerCase();renderTable();}
+function renderTable(){
+  const data=_searchQ?_tblData.filter(r=>r['Customer'].toLowerCase().includes(_searchQ)):_tblData;
+  const medals=['🥇','🥈','🥉'];
+  let html='<div class="table-wrapper"><table><thead><tr><th>#</th><th>Customer</th><th>Gross Inquiry</th><th>Nett Sell Out</th><th>Karton</th></tr></thead><tbody>';
+  data.slice(0,100).forEach((r,i)=>{html+=`<tr><td>${medals[i]||i+1}</td><td>${r['Customer']}</td><td class="number">${formatRupiahFull(r['Gross Inquiry'])}</td><td class="number">${formatRupiahFull(r['Nett Sell Out'])}</td><td class="number">${formatNumber(r['Karton'])}</td></tr>`;});
+  if(data.length>100)html+=`<tr><td colspan="5" class="text-center" style="padding:14px;color:var(--text-muted)">... dan ${formatNumber(data.length-100)} lainnya. Export ke Excel untuk melihat semua.</td></tr>`;
+  html+='</tbody></table></div>';
+  document.getElementById('table-main').innerHTML=html;
+}
+</script>
+</body>
+</html>
+
